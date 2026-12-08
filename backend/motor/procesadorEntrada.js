@@ -23,7 +23,10 @@ function detectarIntencion(texto = "") {
   if (
     texto.includes("hola") ||
     texto.includes("buenas") ||
-    texto.includes("hey")
+    texto.includes("hey") ||
+    texto.includes("holis") ||
+    /^h+$/.test(texto) ||
+    /^(ho|hol|hi|hello)\b/.test(texto)
   ) return "saludo";
 
   if (texto.includes("gracias")) return "agradecimiento";
@@ -80,7 +83,10 @@ function calibrarUsuario(mensaje = "", historial = []) {
   let tipoInteraccion = "neutral";
 
   if (texto.includes("?")) tipoInteraccion = "pregunta";
-  if (texto.includes("hola") || texto.includes("buenas")) tipoInteraccion = "saludo";
+  if (
+    texto.includes("hola") || texto.includes("buenas") || texto.includes("hey") ||
+    texto.includes("holis") || /^h+$/.test(texto) || /^(ho|hol|hi|hello)\b/.test(texto)
+  ) tipoInteraccion = "saludo";
 
   return {
     energia,

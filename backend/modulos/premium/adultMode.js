@@ -301,31 +301,30 @@ async function procesarEnChat(userId, mensaje, opciones = {}) {
     };
   }
 
-  // 2) Premium activo: asegurar extensión + keyword
-  if (premium.premiumActivo && userId) {
+  // 2) Premium + conversación erótica: asignar keyword y AVISARLA.
+  // Sin cruza íntima no tocamos Adult Mode (charla normal).
+  // Sin keyword exacta después, el modo NO arranca (paso 3).
+  if (premium.premiumActivo && userId && cruza) {
     if (!reg.extensionEnabled || !reg.keyword) {
       const enabled = habilitarExtension(userId);
       reg = obtenerRegistro(userId);
-      // Si el usuario cruzó límite o acabamos de asignar keyword, responder con la keyword.
-      if (enabled.recienAsignada || cruza) {
-        return {
-          intercept: true,
-          respuesta: enabled.mensaje || mensajeKeywordAsignada(reg.keyword),
-          adult: obtenerEstadoPublico(userId),
-          checkout: null,
-          video: {
-            categoria: "calida",
-            etiqueta: "keyword_asignada",
-            honestFallback: true
-          },
-          toneOverride: {
-            tono: "calido",
-            ritmo: "suave",
-            microexpresion: "sonrisa_suave",
-            intensidad: "suave"
-          }
-        };
-      }
+      return {
+        intercept: true,
+        respuesta: enabled.mensaje || mensajeKeywordAsignada(reg.keyword),
+        adult: obtenerEstadoPublico(userId),
+        checkout: null,
+        video: {
+          categoria: "calida",
+          etiqueta: "keyword_asignada",
+          honestFallback: true
+        },
+        toneOverride: {
+          tono: "calido",
+          ritmo: "suave",
+          microexpresion: "sonrisa_suave",
+          intensidad: "suave"
+        }
+      };
     }
   }
 

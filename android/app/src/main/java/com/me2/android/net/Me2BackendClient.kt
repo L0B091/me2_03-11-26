@@ -46,7 +46,8 @@ data class BackendChatResult(
     val adultMode: AdultModeSnapshot? = null,
     val checkoutInitPoint: String? = null,
     val videoCategoria: String? = null,
-    val videoEtiqueta: String? = null
+    val videoEtiqueta: String? = null,
+    val syncAlarms: Boolean = false
 )
 
 data class PremiumStatusResult(
@@ -189,7 +190,8 @@ class Me2BackendClient {
             },
             checkoutInitPoint = checkoutJson?.optString("initPoint")?.ifBlank { null },
             videoCategoria = videoJson?.optString("categoria")?.ifBlank { null },
-            videoEtiqueta = videoJson?.optString("etiqueta")?.ifBlank { null }
+            videoEtiqueta = videoJson?.optString("etiqueta")?.ifBlank { null },
+            syncAlarms = json.optBoolean("syncAlarms", false)
         )
     }
 
@@ -458,8 +460,8 @@ class Me2BackendClient {
         check(isConfigured()) { "BACKEND_BASE_URL no configurada." }
         val connection = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 10_000
-            readTimeout = 45_000
+            connectTimeout = 5_000
+            readTimeout = 20_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
             if (!authToken.isNullOrBlank()) {

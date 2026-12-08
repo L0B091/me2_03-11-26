@@ -71,8 +71,8 @@ android {
         applicationId = "com.me2.android"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 8
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "MERCADO_PAGO_URL", mercadoPagoUrl.gradleQuoted())

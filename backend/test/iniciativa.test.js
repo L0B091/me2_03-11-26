@@ -253,21 +253,21 @@ test("real relevant News generates contextual initiative and explicit reference"
       return { used: true, respuesta: "Una novedad sobre tu interes por la astronomia." };
     }
   });
-
-  test("sleep starting while OpenRouter responds cancels delivery", async t => {
-    let clock = Date.parse("2026-09-12T21:59:59Z");
-    t.mock.method(Date, "now", () => clock);
-    const result = await evaluarAutonomia(solicitud(), {
-      llmConfigurado: true, newsConfigurado: false,
-      generar: async () => {
-        clock += 2000;
-        return { used: true, respuesta: "Retomamos tu proyecto?" };
-      }
-    });
-    assert.equal(result.motivoEspera, "descanso_probable");
-    assert.equal(result.iniciativa, undefined);
-  });
   assert.equal(result.iniciativa.mensaje, "Una novedad sobre tu interes por la astronomia.");
+});
+
+test("sleep starting while OpenRouter responds cancels delivery", async t => {
+  let clock = Date.parse("2026-09-12T21:59:59Z");
+  t.mock.method(Date, "now", () => clock);
+  const result = await evaluarAutonomia(solicitud(), {
+    llmConfigurado: true, newsConfigurado: false,
+    generar: async () => {
+      clock += 2000;
+      return { used: true, respuesta: "Retomamos tu proyecto?" };
+    }
+  });
+  assert.equal(result.motivoEspera, "descanso_probable");
+  assert.equal(result.iniciativa, undefined);
 });
 
 test("initiative context reaches OpenRouter on generation and later reply", () => {
@@ -288,6 +288,20 @@ test("initiative context reaches OpenRouter on generation and later reply", () =
 test("interest extraction excludes generic conversation words", () => {
   const words = interesesDe({ persistentMemories: [{ text: "Me gusta hablar sobre astronomia espacial" }] });
   assert.deepEqual(words, ["astronomia", "espacial"]);
+});
+
+test("interest extraction also reads datosUsuario.intereses / memoria.intereses", () => {
+  const words = interesesDe({
+    persistentMemories: [],
+    importantMemories: [],
+    recentConversation: [],
+    intereses: ["cine de terror"],
+    datosUsuario: { intereses: ["River Plate"] }
+  });
+  assert.ok(words.includes("cine"));
+  assert.ok(words.includes("terror"));
+  assert.ok(words.includes("river"));
+  assert.ok(words.includes("plate"));
 });
 
 test("initiative generator reuses the configured OpenRouter client and existing identity", async () => {

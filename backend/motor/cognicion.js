@@ -129,11 +129,12 @@ async function cognicion(mensajeUsuario, contexto = {}) {
   //  NUEVO: ENRIQUECER RESPUESTA CON MEMORIA
   // =========================================================
 
-  if (memoriaCorta?.intencionDetectada === "desarrollo") {
+  const hechosExt = Array.isArray(ctx.hechosExternos) && ctx.hechosExternos.length > 0;
+  if (!hechosExt && memoriaCorta?.intencionDetectada === "desarrollo") {
     respuesta += " Voy siguiéndote dentro del contexto de tu proyecto.";
   }
 
-  if (hayRecuerdos && !/venimos|antes|siguiendo|contexto/i.test(respuesta)) {
+  if (!hechosExt && hayRecuerdos && !/venimos|antes|siguiendo|contexto/i.test(respuesta)) {
     respuesta += " Tengo presente lo que ya fuimos viendo.";
   }
 

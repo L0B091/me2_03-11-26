@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Square circular badge for home widget (1:1). Tighter ~2x2 visual (~96–110dp). -->
+    <dimen name="widget_home_size">104dp</dimen>
+    <dimen name="widget_home_padding">4dp</dimen>
+    <dimen name="widget_home_ring_inset">4dp</dimen>
+</resources>

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import com.me2.android.R
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Local clip catalog: lists drop-in gallery + assets, falls back to res/raw demos.
@@ -41,7 +42,46 @@ class ClipCatalog(context: Context) : GalleryRepository {
     override fun findById(id: String): GalleryClip? =
         listAll().firstOrNull { it.id == id }
 
-    override fun playbackUri(clip: GalleryClip): Uri = clip.uri
+    override fun playbackUri(clip: GalleryClip): Uri = playbackUri(clip, forceRecopy = false)
+
+    /**
+     * ExoPlayer often fails on asset:/// URIs. ASSETS clips are copied to cache and
+     * played via file://. [forceRecopy] re-writes the cache file (presentation retry).
+     */
+    fun playbackUri(clip: GalleryClip, forceRecopy: Boolean): Uri {
+        if (clip.source != GalleryClip.Source.ASSETS) return clip.uri
+        return resolveAssetToCacheUri(clip, forceRecopy) ?: clip.uri
+    }
+
+    private fun resolveAssetToCacheUri(clip: GalleryClip, forceRecopy: Boolean): Uri? {
+        val relative = clip.uri.path?.trimStart('/')?.takeIf { it.isNotBlank() }
+            ?: clip.id.removePrefix("assets:").let { idTail ->
+                if (idTail.startsWith("$assetsRoot/")) idTail else "$assetsRoot/$idTail"
+            }
+        val cacheDir = File(appContext.cacheDir, "clip_assets")
+        if (!cacheDir.mkdirs() && !cacheDir.isDirectory) {
+            Log.w(TAG, "clip_assets cache dir unavailable")
+            return null
+        }
+        val out = File(cacheDir, relative.replace('/', '_'))
+        val needsCopy = forceRecopy || !out.isFile || out.length() <= 0L
+        if (needsCopy) {
+            val ok = runCatching {
+                appContext.assets.open(relative).use { input ->
+                    FileOutputStream(out).use { output -> input.copyTo(output) }
+                }
+                out.isFile && out.length() > 0L
+            }.getOrElse {
+                Log.e(TAG, "asset cache copy failed for $relative: ${it.message}")
+                false
+            }
+            if (!ok) {
+                runCatching { out.delete() }
+                return null
+            }
+        }
+        return Uri.fromFile(out)
+    }
 
     fun nextClip(gallery: List<GalleryClip>, previousId: String?): GalleryClip? {
         if (gallery.isEmpty()) return null

@@ -132,7 +132,11 @@ class SessionStorage(context: Context) {
 
 
     fun setPresentationIntroCompleted(completed: Boolean) {
-        preferences.edit().putBoolean(KEY_PRESENTATION_INTRO, completed).apply()
+        preferences.edit()
+            .putBoolean(KEY_PRESENTATION_INTRO, completed)
+            // Drop sticky legacy flag so old false-positives never skip HOLA again.
+            .remove(KEY_PRESENTATION_INTRO_LEGACY)
+            .apply()
     }
 
     fun isPresentationIntroCompleted(): Boolean =
@@ -180,6 +184,9 @@ class SessionStorage(context: Context) {
         private const val KEY_ADULT_INTENSITY = "adult_intensity"
         private const val KEY_HOME_WIDGET = "home_widget_enabled"
         private const val KEY_LAST_TEMP = "last_known_temp"
-        private const val KEY_PRESENTATION_INTRO = "presentation_intro_completed"
+        /** Legacy sticky key from earlier tests; ignored for skip decisions. */
+        private const val KEY_PRESENTATION_INTRO_LEGACY = "presentation_intro_completed"
+        /** HOLA_01→03 gate; new key so users who never saw the clips get them again. */
+        private const val KEY_PRESENTATION_INTRO = "presentation_intro_hola_v2"
     }
 }

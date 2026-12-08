@@ -1,9 +1,10 @@
 import gestorDeAlarmas from "../modulos/gestorDeAlarmas.js";
 import protocoloDespertador from "../modulos/protocoloDespertador.js";
-import { evaluarIniciativa, interesesDe, CATEGORIAS, POLITICA_INICIATIVA } from "../comportamiento/iniciativaConversacional.js";
+import { evaluarIniciativa, interesesDe, interesesConsultaDe, CATEGORIAS, POLITICA_INICIATIVA } from "../comportamiento/iniciativaConversacional.js";
 import { validarConfiguracion, instanteLocal } from "../modulos/interaccion/perfilRitmoUsuario.js";
 import noticiasApi from "../api/noticias.js";
 import veniceClient from "../llm/veniceClient.js";
+import datosUsuario from "../memoria/datosUsuario.js";
 import HttpError from "../utils/httpError.js";
 
 function objeto(value, nombre) {
@@ -39,6 +40,13 @@ export function validarSolicitudIniciativa(body) {
       fecha(item.timestamp, "Fecha de memoria");
       if (key === "recentConversation" && !["user", "assistant"].includes(item.role)) {
         throw new HttpError(400, "Rol de conversacion invalido");
+      }
+    });
+  }
+  if (memoria.intereses != null) {
+    lista(memoria.intereses, 32, "intereses").forEach(item => {
+      if (typeof item !== "string" || !item.trim() || item.length > 120) {
+        throw new HttpError(400, "interes invalido");
       }
     });
   }
@@ -92,6 +100,27 @@ export function validarSolicitudIniciativa(body) {
   return { ...body, registro, perfilRitmo: perfil, eventos };
 }
 
+function enriquecerMemoriaConIntereses(memoriaLocal = {}, userId) {
+  const perfil = userId ? datosUsuario.obtener(userId) : null;
+  const guardados = Array.isArray(perfil?.intereses) ? perfil.intereses.filter(Boolean) : [];
+  const locales = Array.isArray(memoriaLocal.intereses) ? memoriaLocal.intereses.filter(Boolean) : [];
+  const intereses = [...new Set([...locales, ...guardados])];
+  return {
+    ...memoriaLocal,
+    intereses,
+    datosUsuario: {
+      ...(memoriaLocal.datosUsuario && typeof memoriaLocal.datosUsuario === "object"
+        ? memoriaLocal.datosUsuario
+        : {}),
+      intereses: [...new Set([
+        ...(Array.isArray(memoriaLocal.datosUsuario?.intereses) ? memoriaLocal.datosUsuario.intereses : []),
+        ...intereses
+      ])],
+      resumen: memoriaLocal.datosUsuario?.resumen || perfil?.resumen || ""
+    }
+  };
+}
+
 export async function evaluarAutonomia(body, opciones = {}) {
   const solicitud = validarSolicitudIniciativa(body);
   const ahora = opciones.ahora ?? Date.now();
@@ -99,7 +128,9 @@ export async function evaluarAutonomia(body, opciones = {}) {
   const configurado = opciones.llmConfigurado ?? veniceClient.estaConfigurado();
   const fallosFuentes = [];
   const eventos = [...solicitud.eventos];
-  let decision = evaluarIniciativa({ ...solicitud, ahora, eventos });
+  const memoriaLocal = enriquecerMemoriaConIntereses(solicitud.memoriaLocal, solicitud.userId);
+  const solicitudEnriquecida = { ...solicitud, memoriaLocal };
+  let decision = evaluarIniciativa({ ...solicitudEnriquecida, ahora, eventos });
   const salir = motivoEspera => ({
     decision: "ESPERAR", motivoEspera, perfilRitmo: decision.perfilRitmo, fallosFuentes
   });
@@ -108,7 +139,8 @@ export async function evaluarAutonomia(body, opciones = {}) {
     return { ...decision, fallosFuentes };
   }
   if (!configurado) return salir("llm_no_configurado");
-  const intereses = interesesDe(solicitud.memoriaLocal).slice(0, 5);
+  const interesesTokens = interesesDe(memoriaLocal).slice(0, 5);
+  const intereses = interesesConsultaDe(memoriaLocal);
   if (intereses.length && (opciones.newsConfigurado ?? Boolean(process.env.NEWS_API_KEY?.trim()))) {
     try {
       const noticias = await (opciones.noticias || noticiasApi.obtenerNoticias)("", intereses);
@@ -122,7 +154,12 @@ export async function evaluarAutonomia(body, opciones = {}) {
           categoria: "NOTICIA", fuente: "newsapi", referenciaEvento: noticia.link,
           motivo: "Una noticia reciente coincide con intereses documentados del usuario",
           timestamp, expiresAt: timestamp + POLITICA_INICIATIVA.vigenciaNoticiaMs,
-          contexto: { evidencia: `${noticia.titulo}. ${noticia.descripcion || ""}`, enlace: noticia.link, fecha: noticia.fecha }
+          contexto: {
+            evidencia: `${noticia.titulo}. ${noticia.descripcion || ""}`,
+            enlace: noticia.link,
+            fecha: noticia.fecha,
+            interesesConsulta: interesesTokens.length ? interesesTokens : intereses
+          }
         });
       }
     } catch (error) {
@@ -130,21 +167,22 @@ export async function evaluarAutonomia(body, opciones = {}) {
       fallosFuentes.push("noticias_no_disponible");
     }
   }
-  decision = evaluarIniciativa({ ...solicitud, ahora, eventos });
-  if (decision.decision !== "INICIAR") return { ...decision, fallosFuentes };
+  decision = evaluarIniciativa({ ...solicitudEnriquecida, ahora, eventos });
+  if (decision.decision !== "INICIAR") return { ...decision, fallosFuentes, interesesConsulta: intereses };
   try {
-    const resultado = await generar(decision.iniciativa, solicitud.memoriaLocal);
+    const resultado = await generar(decision.iniciativa, memoriaLocal);
     if (!resultado?.used || typeof resultado.respuesta !== "string" || !resultado.respuesta.trim()) {
       return salir("llm_sin_contenido");
     }
     const finalAhora = opciones.ahora ?? Date.now();
-    const vigente = evaluarIniciativa({ ...solicitud, ahora: finalAhora, eventos });
+    const vigente = evaluarIniciativa({ ...solicitudEnriquecida, ahora: finalAhora, eventos });
     if (vigente.decision !== "INICIAR") return { ...vigente, fallosFuentes };
     if (decision.iniciativa.expiresAt <= finalAhora || vigente.iniciativa.id !== decision.iniciativa.id) {
       return salir("contexto_vencido_durante_generacion");
     }
     return {
       ...decision, perfilRitmo: vigente.perfilRitmo, fallosFuentes,
+      interesesConsulta: intereses,
       iniciativa: { ...decision.iniciativa, mensaje: resultado.respuesta.trim().slice(0, 240) }
     };
   } catch (error) {

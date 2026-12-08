@@ -37,6 +37,7 @@ import selectorVideo from "../modulos/video/selectorVideo.js";
 import personalityEngine from "../modulos/personalidad/personalityEngine.js";
 import preferenciaNombre from "../modulos/interaccion/preferenciaNombre.js";
 import datosUsuario from "../memoria/datosUsuario.js";
+import { enriquecerConHerramientas } from "../modulos/herramientasChat.js";
 
 function normalizarMemoriaLocal(memoriaLocal = {}) {
   if (!memoriaLocal || typeof memoriaLocal !== "object") {
@@ -140,6 +141,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
 
   const contextoCompleto = {
     ...contexto,
+    mensajeUsuario,
     entradaProcesada,
     memoriaUsuario,
     memoriaLocal,
@@ -350,8 +352,98 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   }
 
   // =========================================================
+  // [TOOLS] Clima / noticias / despertador (hechos → opciones → cognición/aplicar)
+  // =========================================================
+  let herramientasDebug = null;
+  let alarmaChat = null;
+  let syncAlarms = false;
+  try {
+    const tools = await enriquecerConHerramientas(mensajeUsuario, contextoCompleto);
+    herramientasDebug = tools.debug || null;
+    alarmaChat = tools.alarma || null;
+    syncAlarms = Boolean(tools.syncAlarms);
+    if (Array.isArray(tools.hechosExternos) && tools.hechosExternos.length) {
+      contextoCompleto.hechosExternos = tools.hechosExternos;
+    }
+    if (Array.isArray(tools.opciones) && tools.opciones.length) {
+      contextoCompleto.opciones = [
+        ...tools.opciones,
+        ...(Array.isArray(contextoCompleto.opciones) ? contextoCompleto.opciones : [])
+      ];
+    }
+  } catch (error) {
+    console.error("Error en herramientasChat:", error);
+    herramientasDebug = { error: error?.message || "herramientas_fallo" };
+  }
+
+  // =========================================================
   // [COGNITION] 4. COGNICIÓN (DECISIÓN CENTRAL)
   // =========================================================
+
+  // Voz hablada: NO inyectar bancos naturalidad/gustos en cognición.
+  // Contenido = borrador LLM → personalityEngine.aplicar (pautas/métodos).
+
+  // Recall: si pregunta por su nombre / qué contó, armar opciones desde write-back
+  // (sirve cuando el LLM falla o no reusa hechos).
+  {
+    const msg = String(mensajeUsuario || "");
+    const preguntaNombre = /(?:c[oó]mo\s+me\s+llamo|cu[aá]l\s+es\s+mi\s+nombre|qu[eé]\s+(?:te\s+)?cont[eé]\s+de\s+m[ií]|qu[eé]\s+sab[eé]s\s+de\s+m[ií])/i.test(msg);
+    const preguntaCansancio = /(?:segu[ií]s\s+notando|lo del cansancio|record[aá]s.*cansad)/i.test(msg);
+    const datos = contextoCompleto.memoriaSistema?.datosUsuario || {};
+    const nombre = datos?.identidad?.nombre || datos?.configuracion?.nombrePreferido || null;
+    const intereses = Array.isArray(datos?.intereses) ? datos.intereses.filter(Boolean) : [];
+    const persistente = Array.isArray(contextoCompleto.memoriaSistema?.memoriaPersistente)
+      ? contextoCompleto.memoriaSistema.memoriaPersistente
+      : [];
+    const hechos = persistente
+      .map((item) => (item && typeof item.texto === "string" ? item.texto.trim() : ""))
+      .filter((x) => x && !/^__/i.test(x) && !/c[oó]mo\s+me\s+llamo/i.test(x))
+      .slice(-6);
+    const recientes = (
+      contextoCompleto.memoriaSistema?.memoriaSelectiva?.memoriaReciente || []
+    )
+      .map((m) => String(m?.mensaje || ""))
+      .filter(Boolean);
+
+    if (preguntaNombre) {
+      const parts = [];
+      if (nombre) parts.push(`Te llamás ${nombre}`);
+      const prefs = intereses.filter((i) => !/^(IA|Emprendimiento)$/i.test(i)).slice(0, 3);
+      if (prefs.length) parts.push(`me contaste que ${prefs.join("; ")}`);
+      else if (hechos.length) {
+        const utiles = hechos.filter((h) => /llamo|gusta|laburo|trabajo|mate|noche/i.test(h)).slice(0, 2);
+        if (utiles.length) parts.push(`me dijiste: ${utiles.join(" / ")}`);
+      }
+      const texto = parts.length
+        ? parts.join(". ") + "."
+        : "Todavía no me quedó claro tu nombre; contame de nuevo si querés.";
+      contextoCompleto.opciones = [
+        { tipo: "informativa", texto },
+        ...(Array.isArray(contextoCompleto.opciones) ? contextoCompleto.opciones : [])
+      ];
+    } else if (preguntaCansancio) {
+      const habloCansancio = recientes.some((m) => /cansad/i.test(m)) ||
+        /cansad/i.test(String(contextoCompleto.memoriaSistema?.memoriaCorta?.contextoActual || ""));
+      const texto = habloCansancio
+        ? (nombre
+            ? `${nombre}, sí… hoy te noté cansado. Si querés priorizamos descanso.`
+            : "Sí… hoy te noté cansado. Si querés priorizamos descanso.")
+        : "Si estás cansado, mejor no forzar. Contame cómo venís.";
+      contextoCompleto.opciones = [
+        { tipo: "informativa", texto },
+        ...(Array.isArray(contextoCompleto.opciones) ? contextoCompleto.opciones : [])
+      ];
+    } else if (/(dormir|tarea m[aá]s|qu[eé] har[ií]as|en mi lugar|no s[eé] si)/i.test(msg)
+               && /cansad|dormir|tarea|noche/i.test(msg + " " + recientes.join(" "))) {
+      const texto = nombre
+        ? `${nombre}, si venís cansado yo priorizaría dormir. La tarea puede esperar un rato.`
+        : "Si venís cansado yo priorizaría dormir. La tarea puede esperar un rato.";
+      contextoCompleto.opciones = [
+        { tipo: "informativa", texto },
+        ...(Array.isArray(contextoCompleto.opciones) ? contextoCompleto.opciones : [])
+      ];
+    }
+  }
 
   if (perfilPersonalidad?.seguridad?.bloqueado) {
     return {
@@ -376,85 +468,117 @@ async function orquestador(mensajeUsuario, contexto = {}) {
         memoriaLocal,
         memoriaEscritura:
           debugMemoriaEscritura,
-        personalidad: perfilPersonalidad
+        personalidad: perfilPersonalidad,
+        herramientas: herramientasDebug
       }
     };
   }
 
   const resultadoCognicion = await cognicion(mensajeUsuario, contextoCompleto);
 
+  // Voz del producto = (cognición | borrador LLM) → personalityEngine.aplicar → estilo → expresión.
+  // Con ME2_LLM_CHAT=true el borrador reemplaza la base hablada PERO siempre pasa por aplicar().
+  // aplicar() reescribe assistantese / párrafos LLM; no se deja salir el draft crudo.
   let respuesta = resultadoCognicion?.respuesta || "No pude generar una respuesta.";
-  let debugLLM = {
-    ...veniceClient.obtenerDiagnostico(),
-    used: false,
-    fallback: "motor_local"
-  };
-
-  // Primer contacto / saludo sin historial: no pasar basura de cognición ("Ok.") como guía.
-  const primerContactoLLM = veniceClient.esPrimerContacto(
+  const primerContactoLocal = veniceClient.esPrimerContacto(
     contextoCompleto,
     mensajeUsuario
   );
-  const respuestaBaseLLM = primerContactoLLM ? "" : respuesta;
+  const llmChatActivo =
+    String(process.env.ME2_LLM_CHAT || "").toLowerCase() === "true";
+  let debugLLM = {
+    ...veniceClient.obtenerDiagnostico(),
+    used: false,
+    role: llmChatActivo ? "borrador_opcional" : "conectado_sin_voz",
+    chatActivo: llmChatActivo,
+    primerContacto: primerContactoLocal
+  };
 
-  try {
-    const resultadoLLM =
-      await veniceClient.generarRespuesta({
-        mensajeUsuario,
-        contexto: contextoCompleto,
-        respuestaBase: respuestaBaseLLM
-      });
+  // Hechos de herramientas (clima/noticias/alarma): la base hablada es cognición
+  // con opciones informativas. No dejar que el borrador LLM las pise con fluff.
+  const tieneHechosExternos =
+    Array.isArray(contextoCompleto.hechosExternos) &&
+    contextoCompleto.hechosExternos.length > 0;
 
-    if (resultadoLLM?.respuesta) {
-      respuesta = resultadoLLM.respuesta;
-      debugLLM = {
-        provider: resultadoLLM.provider,
-        model: resultadoLLM.model,
-        configured: resultadoLLM.configured,
-        used: resultadoLLM.used,
-        usage: resultadoLLM.usage || null
-      };
-    } else if (resultadoLLM?.reason) {
-      debugLLM = {
-        ...debugLLM,
-        configured: resultadoLLM.configured,
-        reason: resultadoLLM.reason
-      };
-    }
-  } catch (error) {
-    console.error("Error llamando a Venice:", error);
+  if (llmChatActivo && tieneHechosExternos) {
+    contextoCompleto.borradorLLM = "";
+    contextoCompleto.borradorLLMDescartado = "hechos_externos_prioritarios";
     debugLLM = {
       ...debugLLM,
-      error: error.message
+      used: false,
+      reason: "hechos_externos_prioritarios",
+      role: "cognicion_herramientas",
+      chatActivo: true,
+      primerContacto: primerContactoLocal
     };
-  }
+  } else if (llmChatActivo) {
+    try {
+      const resultadoLLM = await veniceClient.generarRespuesta({
+        mensajeUsuario,
+        contexto: contextoCompleto,
+        respuestaBase: primerContactoLocal ? "" : respuesta
+      });
 
-  if (primerContactoLLM) {
-    const genericasPrimer = new Set([
-      "ok.",
-      "ok",
-      "puedo ayudarte con eso.",
-      "entiendo lo que decís.",
-      "entiendo lo que decis.",
-      "no pude generar una respuesta."
-    ]);
-    const limpia = String(respuesta || "").trim().toLowerCase();
-    if (!debugLLM?.used || genericasPrimer.has(limpia) || !limpia) {
-      const saludos = [
-        "Hola, qué bueno que estés acá. ¿Cómo te llamás?",
-        "Hola, un gusto. ¿Cómo andás?",
-        "Hola, recién empezamos… ¿cómo estás?"
-      ];
-      respuesta = saludos[Math.floor(Math.random() * saludos.length)];
+      // Borrador LLM entra como base hablada ANTES de aplicar():
+      // personalityEngine.aplicar DEBE reescribirlo (nunca salir crudo).
+      if (resultadoLLM?.respuesta) {
+        const draft = String(resultadoLLM.respuesta).trim();
+        // Reject instruction/meta echoes before personalityEngine.aplicar.
+        const metaLeak =
+          typeof veniceClient.esBorradorMetaLeak === "function" &&
+          veniceClient.esBorradorMetaLeak(draft);
+        // Reject name-association / fake-memory inventions (existing reject path).
+        const alucinacion =
+          typeof veniceClient.esBorradorIncoherente === "function" &&
+          veniceClient.esBorradorIncoherente(draft, mensajeUsuario, contextoCompleto);
+        if (metaLeak || alucinacion) {
+          const reason = metaLeak ? "meta_leak" : "borrador_incoherente";
+          contextoCompleto.borradorLLM = "";
+          contextoCompleto.borradorLLMDescartado = reason;
+          debugLLM = {
+            provider: resultadoLLM.provider,
+            model: resultadoLLM.model,
+            configured: resultadoLLM.configured,
+            used: false,
+            reason,
+            usage: resultadoLLM.usage || null,
+            role: metaLeak ? "borrador_descartado_meta" : "borrador_descartado_incoherente",
+            chatActivo: true,
+            primerContacto: primerContactoLocal,
+            draftRechazado: draft.slice(0, 160)
+          };
+        } else {
+          contextoCompleto.borradorLLM = draft;
+          respuesta = draft;
+          debugLLM = {
+            provider: resultadoLLM.provider,
+            model: resultadoLLM.model,
+            configured: resultadoLLM.configured,
+            used: resultadoLLM.used,
+            usage: resultadoLLM.usage || null,
+            role: "borrador_pre_aplicar",
+            chatActivo: true,
+            primerContacto: primerContactoLocal
+          };
+        }
+      } else if (resultadoLLM?.reason) {
+        debugLLM = {
+          ...debugLLM,
+          configured: resultadoLLM.configured,
+          reason: resultadoLLM.reason
+        };
+      }
+    } catch (error) {
+      console.error("Error llamando a Venice:", error);
       debugLLM = {
         ...debugLLM,
-        firstContactFallback: true
+        error: error.message
       };
     }
   }
 
   // =========================================================
-  // [PERSONA] 5. PERSONALIDAD (QUIÉN LO DICE)
+  // [PERSONA] 5. PERSONALIDAD (QUIÉN LO DICE) — filtro final obligatorio
   // =========================================================
 
   if (perfilPersonalidad?.basePersona?.estado) {
@@ -480,16 +604,23 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   // [STYLE] 6. ESTILO EXPRESIVO (CÓMO LO DICE)
   // =========================================================
 
-  // En primer contacto no aplicar estiloExpresivo (evita "che, Ok. 😉" y mid-chat fluff).
-  if (!primerContactoLLM && typeof estiloExpresivo === "function") {
-    respuesta = estiloExpresivo(respuesta, contextoCompleto);
-  }
-
+  // Orden: (cognición|borradorLLM) → personalidad.aplicar (voz) → estilo → expresión.
   respuesta = personalityEngine.aplicar(
     respuesta,
     perfilPersonalidad,
     contextoCompleto
   );
+  debugLLM = {
+    ...debugLLM,
+    aplicarPath: contextoCompleto.aplicarPath || null,
+    borradorLLM: contextoCompleto.borradorLLM
+      ? String(contextoCompleto.borradorLLM).slice(0, 240)
+      : null
+  };
+
+  if (!primerContactoLocal && typeof estiloExpresivo === "function") {
+    respuesta = estiloExpresivo(respuesta, contextoCompleto);
+  }
 
   const expresion =
     expresionFinal.aplicarExpresionFinal(
@@ -536,6 +667,8 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     respuesta,
     expresion: expresion.metadata,
     video,
+    alarma: alarmaChat,
+    syncAlarms,
     premium: contextoCompleto.memoriaEspecializada.premium,
     adultMode: adultResult?.adult || null,
     checkout: adultResult?.checkout || null,
@@ -552,7 +685,8 @@ async function orquestador(mensajeUsuario, contexto = {}) {
       memoriaEscritura:
         debugMemoriaEscritura,
       llm: debugLLM,
-      personalidad: perfilPersonalidad
+      personalidad: perfilPersonalidad,
+      herramientas: herramientasDebug
     }
   };
 }

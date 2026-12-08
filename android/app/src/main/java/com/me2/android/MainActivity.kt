@@ -87,6 +87,10 @@ class MainActivity : AppCompatActivity() {
     private var hasPlayedPresentation = false
     private var presentationClipIndex: Int = 0
     private var presentationSequenceActive: Boolean = false
+    /** Clips that reached STATE_ENDED during the HOLA sequence (not error-skips). */
+    private var presentationClipsPlayedOk: Int = 0
+    /** Clip id already retried once via asset cache re-copy after onPlayerError. */
+    private var presentationErrorRetriedForClipId: String? = null
     private var sessionStartedAt: Long = 0L
     private lateinit var currentSession: UserSession
     private var startedFromEmptyLocalMemory: Boolean = false
@@ -190,6 +194,10 @@ class MainActivity : AppCompatActivity() {
             setupChat()
             setupBitacora(currentSession)
             binding.videoContainer.clipToOutline = true
+            // Lock chat early when HOLA intro may still play (layout may also start disabled).
+            if (!sessionStorage.isPresentationIntroCompleted()) {
+                setChatInputEnabled(false)
+            }
             runCatching { setupVideo() }.onFailure { Log.e(TAG, "setupVideo failed", it) }
 
             startedFromEmptyLocalMemory = runCatching {
@@ -197,7 +205,12 @@ class MainActivity : AppCompatActivity() {
             }.getOrDefault(true)
             val launchedWithEvent = intent?.getStringExtra(Me2NotificationCoordinator.EXTRA_EVENT_TYPE) != null
             runCatching { hydrateConversation() }.onFailure { Log.e(TAG, "hydrateConversation failed", it) }
-            if (!launchedWithEvent) runCatching { maybePlayPresentation() }
+            if (!launchedWithEvent) {
+                runCatching { maybePlayPresentation() }
+            } else {
+                // Notification deep-link: do not leave input locked if HOLA was deferred.
+                setChatInputEnabled(true)
+            }
             runCatching {
                 localMemoryStore.observe(currentSession.id).observe(this) { record ->
                     if (record != null) runCatching { hydrateConversation() }
@@ -379,6 +392,9 @@ class MainActivity : AppCompatActivity() {
                 exoPlayer.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED) {
+                            if (presentationSequenceActive && avatarMode == AvatarMode.PRESENTATION) {
+                                presentationClipsPlayedOk += 1
+                            }
                             handleAvatarPlaybackEnded()
                         }
                     }
@@ -386,8 +402,29 @@ class MainActivity : AppCompatActivity() {
                     override fun onPlayerError(error: PlaybackException) {
                         Log.e("Me2Avatar", "Fallo reproduccion avatar: ${error.errorCodeName}")
                         if (presentationSequenceActive && avatarMode == AvatarMode.PRESENTATION) {
-                            // Skip failed clip; continue sequence or finish so input is not stuck.
-                            runCatching { handleAvatarPlaybackEnded() }
+                            val clipId = currentAvatarClipId
+                            val exo = player
+                            val clip = if (clipId != null) {
+                                currentAvatarGallery.firstOrNull { it.id == clipId }
+                                    ?: presentationGallery.firstOrNull { it.id == clipId }
+                            } else null
+                            if (
+                                clip != null &&
+                                exo != null &&
+                                clipId != null &&
+                                presentationErrorRetriedForClipId != clipId
+                            ) {
+                                presentationErrorRetriedForClipId = clipId
+                                Log.w("Me2Avatar", "Presentation clip error; cache-copy retry once: $clipId")
+                                runCatching {
+                                    playAvatarClip(exo, clip, forceAssetRecopy = true)
+                                }.onFailure {
+                                    runCatching { handleAvatarPlaybackEnded() }
+                                }
+                            } else {
+                                // Skip failed clip; continue sequence or finish so input is not stuck.
+                                runCatching { handleAvatarPlaybackEnded() }
+                            }
                         } else {
                             runCatching { fallbackToLoopNeutral(forceReload = true) }
                         }
@@ -417,8 +454,9 @@ class MainActivity : AppCompatActivity() {
     private fun hydrateConversation() {
         val memory = localMemoryStore.load(currentSession.id)
         if (memory.conversation.isEmpty()) {
-            // Google first-interaction: leave chat empty (videos + silence). Demo keeps seed for UI preview.
-            if (currentSession.isDemo) {
+            // Google first-interaction: leave chat empty (videos + silence).
+            // Demo also stays empty until HOLA intro completes so Ver UI can validate the sequence.
+            if (currentSession.isDemo && sessionStorage.isPresentationIntroCompleted()) {
                 seedConversation()
             } else {
                 fullConversation.clear()
@@ -611,6 +649,9 @@ class MainActivity : AppCompatActivity() {
                         ?: result.microExpression?.uppercase(Locale.getDefault())
                         ?: "SYNC"
                     appendAssistantReply(result.reply, state, detail, typewriter = true)
+                    if (result.syncAlarms) {
+                        syncBackendAlarms()
+                    }
                     startedFromEmptyLocalMemory = false
                     result.premiumUntilMillis?.let { premiumUntil ->
                         updateCurrentSession(currentSession.copy(premiumUntilMillis = premiumUntil))
@@ -625,9 +666,14 @@ class MainActivity : AppCompatActivity() {
                         sessionStorage.saveAdultKeyword(keyword)
                     }
                 }
-            }.onFailure {
+            }.onFailure { error ->
                 runOnUiThread {
                     binding.sendButton.isEnabled = true
+                    Toast.makeText(
+                        this,
+                        "No pude conectar con ME2: ${error.message?.takeIf { it.isNotBlank() } ?: "error de red"}",
+                        Toast.LENGTH_LONG
+                    ).show()
                     if (currentSession.isDemo) {
                         appendAssistantReply(
                             getString(R.string.demo_chat_notice),
@@ -840,10 +886,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun maybePlayPresentation() {
-        // First-interaction sequence: Google path only (demo keeps chat usable for UI preview).
-        if (currentSession.isDemo) return
+        // HOLA_01→03 on first empty session (Google and demo Ver UI).
         if (hasPlayedPresentation || sessionStorage.isPresentationIntroCompleted()) {
             setChatInputEnabled(true)
+            if (currentSession.isDemo) {
+                val empty = runCatching {
+                    localMemoryStore.load(currentSession.id).conversation.isEmpty()
+                }.getOrDefault(true)
+                if (empty) seedConversation()
+            }
             return
         }
         val conversationEmpty = runCatching {
@@ -858,12 +909,16 @@ class MainActivity : AppCompatActivity() {
         val exoPlayer = player
         if (gallery.isEmpty() || exoPlayer == null) {
             // No clips: do not hard-lock input forever.
+            Log.w(TAG, "Presentation skipped: galleryEmpty=${gallery.isEmpty()} playerNull=${exoPlayer == null}")
             setChatInputEnabled(true)
+            if (currentSession.isDemo) seedConversation()
             return
         }
         hasPlayedPresentation = true
         presentationSequenceActive = true
         presentationClipIndex = 0
+        presentationClipsPlayedOk = 0
+        presentationErrorRetriedForClipId = null
         setChatInputEnabled(false)
         avatarMode = AvatarMode.PRESENTATION
         currentAvatarGallery = gallery
@@ -883,8 +938,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun onPresentationSequenceCompleted() {
         presentationSequenceActive = false
-        sessionStorage.setPresentationIntroCompleted(true)
+        if (presentationClipsPlayedOk > 0) {
+            sessionStorage.setPresentationIntroCompleted(true)
+        } else {
+            Log.w(TAG, "Presentation finished with 0 successful clips; not marking intro completed")
+        }
         setChatInputEnabled(true)
+        if (currentSession.isDemo) {
+            val empty = runCatching {
+                localMemoryStore.load(currentSession.id).conversation.isEmpty()
+            }.getOrDefault(true)
+            if (empty) seedConversation()
+        }
         runCatching { initiativeStore.observeInteraction(currentSession.id) }
         schedulePostPresentationSilence()
         fallbackToLoopNeutral(forceReload = true)
@@ -1011,12 +1076,18 @@ class MainActivity : AppCompatActivity() {
         playAvatarClip(exoPlayer, desiredClip)
     }
 
-    private fun playAvatarClip(exoPlayer: ExoPlayer, clip: GalleryClip) {
+    private fun playAvatarClip(
+        exoPlayer: ExoPlayer,
+        clip: GalleryClip,
+        forceAssetRecopy: Boolean = false
+    ) {
         lastAvatarClipId = currentAvatarClipId
         currentAvatarClipId = clip.id
-        // Voice only on welcome/presentacion; mute spoken risk on other moods if tagged.
+        // Voice on for presentacion / voiced clips.
         exoPlayer.volume = if (clip.carriesVoice || clip.mood == ClipCatalog.MOOD_PRESENTACION) 1f else 1f
-        exoPlayer.setMediaItem(MediaItem.fromUri(clipCatalog.playbackUri(clip)))
+        val uri = clipCatalog.playbackUri(clip, forceRecopy = forceAssetRecopy)
+        Log.i("Me2Avatar", "play clip=${clip.id} source=${clip.source} uri=$uri forceRecopy=$forceAssetRecopy")
+        exoPlayer.setMediaItem(MediaItem.fromUri(uri))
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }

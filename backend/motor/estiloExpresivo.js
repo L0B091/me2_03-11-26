@@ -27,14 +27,22 @@ export default estiloExpresivo;
 
 // VOSEO SUAVE
 function aplicarVoseo(texto) {
-  return texto.replace("quieres", "querés").replace("puedes", "podés")
-              .replace("tienes", "tenés").replace("eres", "sos");
+  // Límites de palabra: evita romper "interesante" (eres → sos).
+  return texto
+    .replace(/\bquieres\b/gi, "querés")
+    .replace(/\bpuedes\b/gi, "podés")
+    .replace(/\btienes\b/gi, "tenés")
+    .replace(/\beres\b/gi, "sos");
 }
 
 // SUAVIZAR TONO
 function suavizarTono(texto, nivel) {
   if (nivel < 0.4) return texto;
-  const variaciones = [texto, texto + "…", texto.replace("¿","").replace("?","") + "…", texto + " 😉"];
+  // Nunca sacar ¿? de una pregunta (rompe "¿Cómo van tus cosas?").
+  const esPregunta = /[¿?]/.test(texto);
+  const variaciones = esPregunta
+    ? [texto, texto + " 😉"]
+    : [texto, texto + "…", texto + " 😉"];
   return random(variaciones);
 }
 
@@ -59,7 +67,10 @@ function insertarNombreControlado(texto, nombre, historial = {}) {
 
 // VARIACIONES HUMANAS ADICIONALES
 function variacionesHumanas(texto, nivel) {
-  const variaciones = [texto, texto + "…", texto + " 😊", texto.replace("?", "?…"), texto + " 🙃"];
+  const esPregunta = /[¿?]/.test(texto);
+  const variaciones = esPregunta
+    ? [texto, texto + " 😊", texto + " 🙃"]
+    : [texto, texto + "…", texto + " 😊", texto + " 🙃"];
   const peso = nivel > 4 ? 0.7 : 0.4;
   return Math.random() < peso ? random(variaciones) : texto;
 }

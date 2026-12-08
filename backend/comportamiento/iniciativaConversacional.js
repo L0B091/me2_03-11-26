@@ -37,10 +37,44 @@ export function palabras(texto) {
     .match(/[a-z0-9]{4,}/g) || [])].filter(p => !STOP.has(p));
 }
 
-export function interesesDe(memoria) {
+function listasIntereses(memoria = {}) {
+  const out = [];
+  for (const fuente of [
+    memoria.intereses,
+    memoria.datosUsuario?.intereses,
+    memoria.perfil?.gustos,
+    memoria.gustos
+  ]) {
+    if (!Array.isArray(fuente)) continue;
+    for (const item of fuente) {
+      const texto = String(item || "").trim();
+      if (texto && texto.length < 80) out.push(texto);
+    }
+  }
+  if (typeof memoria.datosUsuario?.resumen === "string" && memoria.datosUsuario.resumen.trim()) {
+    out.push(memoria.datosUsuario.resumen.trim());
+  }
+  return out;
+}
+
+/** Frases de gusto/interes para NewsAPI (prioriza arrays guardados sobre tokens). */
+export function interesesConsultaDe(memoria = {}) {
+  const frases = [...new Set(listasIntereses(memoria).filter(f => !/^(IA|Emprendimiento)$/i.test(f)))];
+  if (frases.length) return frases.slice(0, 5);
+  return interesesDe(memoria).slice(0, 5);
+}
+
+export function interesesDe(memoria = {}) {
   const preferencias = (memoria.persistentMemories || []).map(item => item.text);
-  const recientes = (memoria.recentConversation || []).filter(item => item.role === "user").slice(-4).map(item => item.text);
-  return palabras([...preferencias, ...(memoria.importantMemories || []).map(item => item.text), ...recientes].join(" ")).slice(0, 30);
+  const recientes = (memoria.recentConversation || [])
+    .filter(item => item.role === "user").slice(-4).map(item => item.text);
+  const guardados = listasIntereses(memoria);
+  return palabras([
+    ...preferencias,
+    ...(memoria.importantMemories || []).map(item => item.text),
+    ...recientes,
+    ...guardados
+  ].join(" ")).slice(0, 30);
 }
 
 function firma(fuente, referencia) {
@@ -55,7 +89,13 @@ function prepararCandidato(evento, intereses, ahora, politica) {
   if (evento.categoria === "ALARMA") return null;
   const evidencia = String(evento.contexto.evidencia || evento.contexto.descripcion || "");
   const coincidencias = palabras(evidencia).filter(p => intereses.includes(p));
-  if (!interno && !evento.contexto.programadoPorUsuario && coincidencias.length < 2) return null;
+  const consulta = Array.isArray(evento.contexto.interesesConsulta)
+    ? evento.contexto.interesesConsulta.flatMap(item => palabras(item)).filter(p => intereses.includes(p))
+    : [];
+  const relacionadas = [...new Set([...coincidencias, ...(coincidencias.length ? consulta : [])])];
+  // News fetched for documented interests may only share one token with the headline.
+  const minimo = (evento.fuente === "newsapi" && consulta.length) ? 1 : 2;
+  if (!interno && !evento.contexto.programadoPorUsuario && coincidencias.length < minimo) return null;
   if (!evidencia.trim()) return null;
   const referencia = evento.referenciaEvento || evento.id || firma(evento.fuente, evidencia);
   const clavePrioridad = evento.categoria === "SOCIAL" && !evento.contexto.espontanea ? "EVENTO_SOCIAL" : evento.categoria;
@@ -64,7 +104,7 @@ function prepararCandidato(evento, intereses, ahora, politica) {
     categoria: evento.categoria, motivo: evento.motivo, timestamp: ahora,
     referenciaEvento: referencia, prioridad: politica.prioridades[clavePrioridad],
     fuente: evento.fuente,
-    contexto: { ...evento.contexto, interesesRelacionados: coincidencias },
+    contexto: { ...evento.contexto, interesesRelacionados: relacionadas.length ? relacionadas : coincidencias },
     expiresAt: Math.min(evento.expiresAt, ahora + politica.expiracionMs)
   };
 }

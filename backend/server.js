@@ -492,6 +492,8 @@ app.post("/chat", optionalAuth, handleAsync(async (req, res) => {
     premium: resultado?.premium || null,
     adultMode: resultado?.adultMode || null,
     checkout: resultado?.checkout || null,
+    alarma: resultado?.alarma || null,
+    syncAlarms: Boolean(resultado?.syncAlarms),
     debug: process.env.NODE_ENV === "development" ? resultado?.debug || null : undefined
   });
 }));

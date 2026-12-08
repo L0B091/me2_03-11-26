@@ -711,6 +711,10 @@ function esDatoUsuario(texto) {
     "trabajo de",
     "trabajo como",
     "trabajo en",
+    "laburo de",
+    "laburo como",
+    "laburo en",
+    "laburo",
     "mi trabajo",
     "mi profesion",
     "me dedico a",
@@ -861,6 +865,7 @@ function categoria(texto) {
 
   if (contiene(texto, [
     "trabajo",
+    "laburo",
     "profesion",
     "me dedico a"
   ])) {

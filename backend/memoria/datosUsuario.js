@@ -433,12 +433,98 @@ function detectarPatrones(data) {
 /**
  * Actualiza el perfil aprendido a partir de una interacción.
  */
+function textoDesdeDatos(datos) {
+  if (typeof datos === "string") return datos;
+  if (!datos || typeof datos !== "object") return "";
+  return String(
+    datos.textoOriginal ||
+    datos.textoNormalizado ||
+    datos.texto ||
+    datos.mensaje ||
+    ""
+  );
+}
+
+function capitalizarNombreSimple(nombre = "") {
+  return String(nombre)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(function (p) {
+      return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
+function extraerHechosUsuario(texto = "") {
+  const t = String(texto || "").trim();
+  const hechos = { nombre: null, intereses: [], trabajo: null };
+  if (!t) return hechos;
+
+  const mNombre = t.match(
+    /\b(?:me llamo|mi nombre es|soy)\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}){0,2})/i
+  );
+  if (mNombre) {
+    const crudo = mNombre[1].trim();
+    // Evitar "soy de" / "soy un"
+    if (!/^(de|un|una|el|la|muy|bastante)\b/i.test(crudo)) {
+      hechos.nombre = capitalizarNombreSimple(crudo);
+    }
+  }
+
+  const mGusta = t.match(
+    /\b(?:me gusta|me encanta|prefiero)\s+(?:el|la|los|las)?\s*([^.,;!?]+)/i
+  );
+  if (mGusta) {
+    let pref = mGusta[1].trim().replace(/\s+/g, " ");
+    // Primera cláusula: "cine de terror" desde "cine de terror y las películas..."
+    pref = pref.split(/\s+y\s+/i)[0].trim();
+    if (pref && pref.length < 80) hechos.intereses.push(pref);
+  }
+
+  const mTrabajo = t.match(
+    /\b(?:laburo|trabajo|me dedico)\s+(?:de|como|en|a)?\s*([^.,;!?]+)/i
+  );
+  if (mTrabajo) {
+    hechos.trabajo = mTrabajo[0].trim().replace(/\s+/g, " ");
+  }
+
+  return hechos;
+}
+
 function aprender(userId, datos = {}) {
   if (!userId) {
     return null;
   }
 
   const usuario = obtener(userId);
+  const texto = textoDesdeDatos(datos);
+  const hechos = extraerHechosUsuario(texto);
+
+  if (hechos.nombre) {
+    usuario.identidad.nombre = hechos.nombre;
+    if (!usuario.configuracion.nombrePreferido) {
+      usuario.configuracion.nombrePreferido = hechos.nombre;
+    }
+  }
+
+  for (const interes of hechos.intereses) {
+    if (interes && !usuario.intereses.includes(interes)) {
+      usuario.intereses.push(interes);
+    }
+  }
+
+  if (hechos.trabajo) {
+    const marca = hechos.trabajo;
+    if (!usuario.resumen) {
+      usuario.resumen = marca;
+    } else if (!String(usuario.resumen).toLowerCase().includes(marca.toLowerCase().slice(0, 12))) {
+      usuario.resumen = String(usuario.resumen) + " | " + marca;
+    }
+    if (!usuario.intereses.includes(marca) && marca.length < 60) {
+      usuario.intereses.push(marca);
+    }
+  }
 
   const patrones = detectarPatrones(datos);
 

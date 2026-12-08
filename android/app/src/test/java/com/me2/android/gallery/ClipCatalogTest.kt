@@ -55,4 +55,26 @@ class ClipCatalogTest {
         ApiConfig.isMercadoPagoReady()
         ApiConfig.isOpenRouterReady()
     }
+
+    @Test
+    fun playbackUriCachesAssetsWhenPresent() {
+        val catalog = ClipCatalog(RuntimeEnvironment.getApplication())
+        catalog.ensureDirs()
+        val presentacion = catalog.listByMood(ClipCatalog.MOOD_PRESENTACION)
+        assertTrue(presentacion.isNotEmpty())
+        val first = presentacion.first()
+        val uri = catalog.playbackUri(first)
+        if (first.source == GalleryClip.Source.ASSETS) {
+            assertEquals("file", uri.scheme)
+            assertTrue(uri.path != null && java.io.File(uri.path!!).isFile)
+            // forceRecopy should still yield a readable file
+            val again = catalog.playbackUri(first, forceRecopy = true)
+            assertEquals("file", again.scheme)
+            assertTrue(again.path != null && java.io.File(again.path!!).isFile)
+        } else {
+            // RAW fallback still returns a playable uri
+            assertTrue(uri.scheme == "android.resource" || uri.scheme == "file")
+        }
+    }
+
 }
