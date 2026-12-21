@@ -532,10 +532,11 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let pistaReaccion = null;
   let pistaGesto = null;
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
-  if (bridgeResultado?.estado === "running") {
-    // OpenCode sigue ocupando el Ollama local en segundo plano: respondemos inmediato con el estado del job.
+  if (bridgeResultado?.textoDirecto) {
+    // El puente OpenCode ya resolvió este turno (done, running, empty o error): su respuesta va directo al usuario,
+    // sin una segunda pasada por el modelo del chat, que la ignoraba y negaba el acceso a la PC/GitHub.
     respuesta = bridgeResultado.textoDirecto;
-    debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_running", bridgeJobId: bridgeResultado.jobId || null };
+    debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_" + bridgeResultado.estado, bridgeJobId: bridgeResultado.jobId || null };
   } else {
     try {
       const r = await dolphinClient.chat(mensajes, { estado: estadoPersonalidad });
@@ -545,9 +546,6 @@ async function orquestador(mensajeUsuario, contexto = {}) {
       if (respuesta) ({ texto: respuesta, gesto: pistaGesto } = reaccionAudiovisual.parsearGesto(respuesta));
     } catch (error) {
       debugLLM = { ...debugLLM, used: false, error: error.message };
-    }
-    if (!respuesta && bridgeResultado?.textoDirecto) {
-      respuesta = bridgeResultado.textoDirecto;
     }
   }
 
