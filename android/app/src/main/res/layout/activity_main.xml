@@ -53,6 +53,18 @@
                     android:letterSpacing="0.17"
                     android:textSize="11sp" />
 
+                <TextView
+                    android:id="@+id/devModeBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxWidth="150dp"
+                    android:singleLine="true"
+                    android:textColor="@color/me2_accent"
+                    android:textSize="9sp"
+                    android:visibility="gone" />
+
                 <ImageButton
                     android:id="@+id/clearChatButton"
                     android:layout_width="40dp"
@@ -181,6 +193,18 @@
         android:paddingTop="16dp"
         android:paddingEnd="18dp"
         android:paddingBottom="12dp">
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
         <View
             android:layout_width="match_parent"
@@ -344,6 +368,121 @@
                 android:textSize="10sp" />
         </LinearLayout>
 
+
+        <!-- MODO DEV (PC local por Tailscale): oculto por defecto; se muestra/oculta con long-press en la fecha (nodeIdText). -->
+        <LinearLayout
+            android:id="@+id/devModeSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_widget_card"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:text="MODO DEV"
+                android:textColor="@color/me2_accent"
+                android:textSize="10sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Modo Dev (PC local)"
+                    android:textColor="@color/me2_text_secondary"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/devModeSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/devBridgeUrlInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="http://100.127.209.28:8787"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:singleLine="true"
+                android:textColor="@color/me2_text_primary"
+                android:textColorHint="@color/me2_text_muted"
+                android:textSize="11sp" />
+
+            <EditText
+                android:id="@+id/devBridgeTokenInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Token del puente"
+                android:importantForAutofill="no"
+                android:inputType="textPassword"
+                android:singleLine="true"
+                android:textColor="@color/me2_text_primary"
+                android:textColorHint="@color/me2_text_muted"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/devTestButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
+                android:text="Probar conexión"
+                android:textColor="@color/me2_accent"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/devStatusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/me2_text_secondary"
+                android:textSize="10sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Repositorio"
+                android:textColor="@color/me2_text_secondary"
+                android:textSize="10sp" />
+
+            <Spinner
+                android:id="@+id/devRepoSpinner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/devNewSessionButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
+                android:text="Nueva sesión"
+                android:textColor="@color/me2_accent"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Para ocultar esta sección: mantené presionada la fecha de arriba."
+                android:textColor="@color/me2_text_muted"
+                android:textSize="9sp" />
+        </LinearLayout>
+
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -359,6 +498,8 @@
             android:text="@string/cerrar_sesion"
             android:textAllCaps="true"
             android:textColor="@color/me2_danger" />
+        </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
 </androidx.drawerlayout.widget.DrawerLayout>

@@ -136,6 +136,13 @@ android {
         jvmTarget = "17"
     }
 
+    // Galería en rearmado con ComfyUI (reproductor apagado con ENABLE_VIDEO_PLAYER=false en MainActivity):
+    // no se empaquetan los .mp4 de assets/ en el APK. Los archivos siguen intactos en disco.
+    // Para volver a incluirlos: quitar "!*.mp4:" del patrón (o borrar este bloque).
+    androidResources {
+        ignoreAssetsPattern = "!*.mp4:!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true

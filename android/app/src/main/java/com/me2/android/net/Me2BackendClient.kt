@@ -571,8 +571,10 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         val sentElapsed = android.os.SystemClock.elapsedRealtime()
         val connection = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 10_000
-            readTimeout = 45_000
+            connectTimeout = 15_000
+            // /chat puede tardar 10–90 s con el modelo local (qwen3-coder:30b, carga en frío + personalidad/memoria);
+            // el backend corta al LLM a los DOLPHIN_TIMEOUT_MS (180 s), así que esperamos un poco más que eso.
+            readTimeout = if (path == "/chat" || path == "/api/iniciativas/evaluar") 200_000 else 45_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
             if (!authToken.isNullOrBlank()) {

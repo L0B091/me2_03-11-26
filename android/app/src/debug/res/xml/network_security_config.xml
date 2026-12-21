@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SOLO debug: http al backend local (emulador 10.0.2.2 / localhost). Release usa src/main (sin cleartext). -->
+<!-- SOLO debug: http al backend local (emulador 10.0.2.2 / localhost) y al puente Modo Dev de la PC (Tailscale 100.127.209.28).
+     Release usa src/main (sin cleartext). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
@@ -10,5 +11,6 @@
         <domain includeSubdomains="false">10.0.2.2</domain>
         <domain includeSubdomains="false">localhost</domain>
         <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">100.127.209.28</domain>
     </domain-config>
 </network-security-config>

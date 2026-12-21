@@ -6,6 +6,7 @@ import { rateLimit } from "express-rate-limit";
 
 import orquestadorChat from "./orquestador/orquestadorChat.js";
 import dolphinClient from "./llm/dolphinClient.js";
+import opencodeBridge from "./herramientas/opencodeBridge.js";
 import horaApi from "./api/hora.js";
 import relojApi from "./api/reloj.js";
 import climaApi, { UBICACION_DEFAULT, ubicacionDevHabilitada } from "./api/clima.js";
@@ -38,6 +39,7 @@ dotenv.config();
 instalarRedaccionLogs();
 
 const app = express();
+const HOST = process.env.HOST || "0.0.0.0";
 const PORT = process.env.PORT || 3000;
 const authRateLimit = rateLimit({
   windowMs: 60 * 1000,
@@ -138,11 +140,12 @@ app.get("/", (req, res) => {
 });
 
 // /health mínimo en público; el diagnóstico (integraciones, LLM, CORS) solo en desarrollo.
-app.get("/health", healthRateLimit, (req, res) => {
+app.get("/health", healthRateLimit, handleAsync(async (req, res) => {
   const base = { ok: true, estado: "activo", timestamp: new Date().toISOString() };
   if (process.env.NODE_ENV !== "development") return res.status(200).json(base);
-  return res.status(200).json({ ...base, llm: dolphinClient.obtenerDiagnostico(), integrations: authStatus(), cors: origenesPermitidos() });
-});
+  const bridge = await opencodeBridge.verificarSalud(1500);
+  return res.status(200).json({ ...base, llm: dolphinClient.obtenerDiagnostico(), bridge, integrations: authStatus(), cors: origenesPermitidos() });
+}));
 
 // Login local: deshabilitado salvo LOCAL_AUTH_ENABLED=true (dev). Google es el único método de producción.
 function localAuthGate(_req, res, next) {
@@ -648,11 +651,11 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-export function iniciarServidor(port = PORT) {
+export function iniciarServidor(port = PORT, host = HOST) {
   // Sin tick de alarmas en el servidor: el protocolo de 3 intentos lo ejecuta Android (AlarmManager) y el backend
   // solo registra los eventos que informa el teléfono (/api/alarmas/:userId/:alarmId/evento).
-  const server = app.listen(port, () => {
-    console.log(`🚀 ME2 corriendo en http://localhost:${server.address().port}`);
+  const server = app.listen(port, host, () => {
+    console.log(`🚀 ME2 corriendo en http://localhost:${server.address().port} (bind ${host})`);
   });
   return server;
 }

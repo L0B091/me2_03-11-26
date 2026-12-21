@@ -82,6 +82,10 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.concurrent.thread
 import org.json.JSONObject
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import com.me2.android.dev.DevBridgeSettings
+import com.me2.android.dev.Me2BridgeClient
 
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -93,6 +97,11 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_CHECKOUT_STARTED = "checkout_started_at"
         private const val KEY_CHECKOUT_BASELINE = "checkout_premium_baseline"
         private const val AVATAR_VOLUME = 1f
+        /**
+         * Reproductor de video del avatar (ExoPlayer). Apagado a pedido de Emanuel mientras rehace la galería con ComfyUI.
+         * Para volver a activarlo: poner true y recompilar. No se borra ningún video ni asset.
+         */
+        private const val ENABLE_VIDEO_PLAYER = false
         /** Post-presentation wait before silence check-in (product: ~45–60s). */
         private const val POST_PRESENTATION_SILENCE_MS = 50_000L
     }
@@ -108,6 +117,10 @@ class MainActivity : AppCompatActivity() {
 
     private val fullConversation = mutableListOf<ChatMessage>()
     private val visibleConversation = mutableListOf<ChatMessage>()
+    /** MODO DEV: mensajes del chat con la PC, solo en pantalla/memoria de esta sesión (nunca en la memoria de ME2). */
+    private val devConversation = mutableListOf<ChatMessage>()
+    private val devSettings by lazy { DevBridgeSettings(this) }
+    private var devRepoOptions: List<String> = listOf("")
     private val backendClient = Me2BackendClient()
     /** Calendario propio de ME2 en el teléfono (lo crea/borra el avatar por chat). */
     private val calendarStore by lazy { com.me2.android.calendar.Me2CalendarStore(this) }
@@ -347,6 +360,7 @@ class MainActivity : AppCompatActivity() {
             setupToolbar()
             setupChat()
             setupBitacora(currentSession)
+            runCatching { setupDevMode() }.onFailure { Log.e(TAG, "setupDevMode failed", it) }
             reconcileBackendUserId()
             binding.videoContainer.clipToOutline = true
             runCatching { setupVideo() }.onFailure { Log.e(TAG, "setupVideo failed", it) }
@@ -538,6 +552,7 @@ class MainActivity : AppCompatActivity() {
             localMemoryStore.clearConversationDisplay(currentSession.id)
             initiativeStore.clearActiveContext(currentSession.id)
             visibleConversation.clear()
+            devConversation.clear()
             chatAdapter.submitList(visibleConversation.toList())
             Toast.makeText(this, "PANTALLA LIMPIA", Toast.LENGTH_SHORT).show()
         }
@@ -601,6 +616,13 @@ class MainActivity : AppCompatActivity() {
 
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
     private fun setupVideo() {
+        if (!ENABLE_VIDEO_PLAYER) {
+            // Sin reproductor: se oculta la superficie de video y queda el fondo oscuro del panel.
+            binding.playerView.visibility = View.GONE
+            binding.crossfadeOverlay.visibility = View.GONE
+            player = null
+            return
+        }
         if (!::binding.isInitialized) return
         runCatching {
             val builder = ExoPlayer.Builder(this)
@@ -712,6 +734,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (avatarMode == AvatarState.LOOP_NEUTRAL) {
         }
+        visibleConversation += devConversation
         renderConversation()
     }
 
@@ -719,6 +742,10 @@ class MainActivity : AppCompatActivity() {
         if (!binding.messageInput.isEnabled) return
         val content = binding.messageInput.text?.toString()?.trim().orEmpty()
         if (content.isEmpty()) return
+        if (devModeActive()) {
+            sendDevMessage(content)
+            return
+        }
         cancelPostPresentationSilence()
         val initiative = initiativeStore.activeContext(currentSession.id)
 
@@ -740,6 +767,182 @@ class MainActivity : AppCompatActivity() {
         if (backendClient.isOnline(this)) playAvatarRequest(MediaRequest(MediaCategoria.CONVERSACION, "PENSANDO"))
         renderConversation()
         dispatchChat(content, initiative, alarmaRespondida)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // MODO DEV: chat con OpenCode + Ollama en la PC de casa (puente me2-bridge por Tailscale).
+    // Se desbloquea con long-press en la fecha de la Bitácora (nodeIdText). Con Modo Dev apagado, ME2 funciona igual.
+    // ---------------------------------------------------------------------------------------------
+
+    private fun devModeActive(): Boolean = BuildConfig.DEBUG && runCatching { devSettings.enabled }.getOrDefault(false)
+
+    private fun setupDevMode() {
+        if (!BuildConfig.DEBUG) {
+            binding.devModeSection.visibility = View.GONE
+            return
+        }
+        val settings = devSettings
+        binding.nodeIdText.setOnLongClickListener {
+            val show = binding.devModeSection.visibility != View.VISIBLE
+            if (!show && settings.enabled) {
+                Toast.makeText(this, "Apagá Modo Dev antes de ocultar la sección", Toast.LENGTH_SHORT).show()
+                return@setOnLongClickListener true
+            }
+            settings.unlocked = show
+            binding.devModeSection.visibility = if (show) View.VISIBLE else View.GONE
+            Toast.makeText(this, if (show) "MODO DEV visible" else "MODO DEV oculto", Toast.LENGTH_SHORT).show()
+            true
+        }
+        binding.devModeSection.visibility = if (settings.unlocked || settings.enabled) View.VISIBLE else View.GONE
+
+        binding.devBridgeUrlInput.setText(settings.baseUrl)
+        binding.devBridgeTokenInput.setText(settings.token)
+        val saveFields = {
+            settings.baseUrl = binding.devBridgeUrlInput.text?.toString().orEmpty().ifBlank { Me2BridgeClient.DEFAULT_BASE_URL }
+            settings.token = binding.devBridgeTokenInput.text?.toString().orEmpty()
+        }
+        val focusSaver = View.OnFocusChangeListener { _, hasFocus -> if (!hasFocus) saveFields() }
+        binding.devBridgeUrlInput.onFocusChangeListener = focusSaver
+        binding.devBridgeTokenInput.onFocusChangeListener = focusSaver
+
+        devRepoOptions = (listOf("") + settings.knownRepos + listOf(settings.selectedRepo)).filterIndexed { i, v -> i == 0 || v.isNotBlank() }.distinct()
+        renderDevRepoSpinner()
+
+        binding.devModeSwitch.setOnCheckedChangeListener(null)
+        binding.devModeSwitch.isChecked = settings.enabled
+        binding.devModeSwitch.setOnCheckedChangeListener { _, checked ->
+            saveFields()
+            if (checked && settings.token.isBlank()) {
+                Toast.makeText(this, "Pegá primero el token del puente", Toast.LENGTH_SHORT).show()
+                binding.devModeSwitch.isChecked = false
+                return@setOnCheckedChangeListener
+            }
+            settings.enabled = checked
+            updateDevModeIndicator()
+        }
+
+        binding.devTestButton.setOnClickListener {
+            saveFields()
+            val url = settings.baseUrl
+            val token = settings.token
+            if (token.isBlank()) {
+                binding.devStatusText.text = "Falta el token del puente"
+                return@setOnClickListener
+            }
+            binding.devTestButton.isEnabled = false
+            binding.devStatusText.text = "Probando conexión…"
+            thread(name = "me2-dev-health") {
+                val result = runCatching {
+                    val health = Me2BridgeClient.checkHealth(url, token)
+                    health to Me2BridgeClient.listRepos(url, token)
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.devTestButton.isEnabled = true
+                    result.onSuccess { (health, repos) ->
+                        settings.knownRepos = repos.map { it.name }
+                        devRepoOptions = (listOf("") + repos.map { it.name }).distinct()
+                        renderDevRepoSpinner()
+                        binding.devStatusText.text = "OK · " + health.host + " · " + repos.size + " repo(s) en " + health.reposDir
+                    }.onFailure { e ->
+                        binding.devStatusText.text = "Error: " + devErrorText(e)
+                    }
+                }
+            }
+        }
+
+        binding.devNewSessionButton.setOnClickListener {
+            val repo = settings.selectedRepo
+            settings.clearSessionId(repo)
+            Toast.makeText(this, "Nueva sesión para " + repo.ifBlank { "~/proyectos" }, Toast.LENGTH_SHORT).show()
+        }
+        updateDevModeIndicator()
+    }
+
+    private fun renderDevRepoSpinner() {
+        val labels = devRepoOptions.map { it.ifBlank { "(sin repo / ~/proyectos)" } }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        binding.devRepoSpinner.adapter = adapter
+        binding.devRepoSpinner.onItemSelectedListener = null
+        binding.devRepoSpinner.setSelection(devRepoOptions.indexOf(devSettings.selectedRepo).coerceAtLeast(0))
+        binding.devRepoSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                devRepoOptions.getOrNull(position)?.let { devSettings.selectedRepo = it }
+                updateDevModeIndicator()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun updateDevModeIndicator() {
+        if (!::binding.isInitialized) return
+        val on = devModeActive()
+        val repo = runCatching { devSettings.selectedRepo }.getOrDefault("").ifBlank { "~/proyectos" }
+        binding.devModeBadge.visibility = if (on) View.VISIBLE else View.GONE
+        binding.devModeBadge.text = "DEV · " + repo
+        binding.messageInput.hint = if (on) "Modo Dev · " + repo else getString(R.string.message_hint)
+    }
+
+    private fun devErrorText(e: Throwable): String = when (e) {
+        is java.net.SocketTimeoutException -> "la PC no respondió a tiempo (¿Tailscale activo?)"
+        is java.net.ConnectException, is java.net.NoRouteToHostException, is java.net.UnknownHostException ->
+            "no se pudo conectar con la PC (¿Tailscale activo y el puente corriendo?)"
+        else -> (e.javaClass.simpleName + ": " + e.message.orEmpty()).take(160)
+    }
+
+    /** Envío en Modo Dev: no guarda nada en la memoria de ME2 ni dispara iniciativa/alarmas. */
+    private fun sendDevMessage(content: String) {
+        cancelPostPresentationSilence()
+        val userBubble = ChatMessage(content, false)
+        visibleConversation += userBubble
+        devConversation += userBubble
+        binding.messageInput.text?.clear()
+        stopAwaitingUser()
+        playAvatarRequest(MediaRequest(MediaCategoria.CONVERSACION, "PENSANDO"))
+        renderConversation()
+
+        val settings = devSettings
+        val url = settings.baseUrl
+        val token = settings.token
+        val repo = settings.selectedRepo
+        val sessionId = settings.sessionId(repo)
+        if (token.isBlank()) {
+            appendDevReply("Modo Dev: falta el token del puente (Bitácora → MODO DEV).")
+            return
+        }
+        binding.sendButton.isEnabled = false
+        thread(name = "me2-dev-chat") {
+            val result = runCatching { Me2BridgeClient.sendChat(url, token, content, repo.ifBlank { null }, sessionId) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.sendButton.isEnabled = true
+                result.onSuccess { r ->
+                    r.sessionId?.let { settings.saveSessionId(repo, it) }
+                    val reply = r.reply.trim()
+                    when {
+                        r.ok && reply.isNotBlank() -> appendDevReply(reply)
+                        r.ok -> appendDevReply("(OpenCode terminó sin texto de respuesta)")
+                        else -> {
+                            val detalle = r.error?.take(300) ?: "error desconocido"
+                            appendDevReply((if (reply.isNotBlank()) reply + "\n\n" else "") + "Modo Dev: OpenCode falló — " + detalle)
+                        }
+                    }
+                }.onFailure { e ->
+                    Log.e(TAG, "Modo Dev: falló el envío al puente (" + e.javaClass.simpleName + ")")
+                    appendDevReply("Modo Dev: " + devErrorText(e))
+                }
+            }
+        }
+    }
+
+    private fun appendDevReply(text: String) {
+        val bubble = ChatMessage(text, true, animateTypewriter = true)
+        devConversation += bubble
+        visibleConversation += bubble
+        fallbackToLoopNeutral()
+        renderConversation()
     }
 
     private fun renderConversation() {

@@ -14,6 +14,7 @@ import memoriaConversacional from "../memoria/memoriaConversacional.js";
 import { geocodificar } from "../api/geocoding.js";
 import datosUsuario from "../memoria/datosUsuario.js";
 import dolphinClient from "../llm/dolphinClient.js";
+import opencodeBridge from "../herramientas/opencodeBridge.js";
 import premiumManager from "../modulos/premium/premiumManager.js";
 import adultMode from "../modulos/premium/adultMode.js";
 import flujoPremium from "../modulos/premium/flujoPremium.js";
@@ -373,7 +374,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const { acciones, resultado: accionesEjecutadas, agenda: agendaTurno } = ejecutarAcciones(userId, mensajeUsuario, persistirEnServidor && !esAnonimo, contexto.zonaHoraria || null, eventosTelefono);
   // Verificación de edad (Premium exige 18+): la cuenta no tiene fecha → el teléfono pide en ese momento el permiso de
   // fecha de nacimiento de Google (autorización incremental; el login solo pide la cuenta básica).
-  const accionesResultado = flujo.evento === "edad_sin_dato" ? { ...(accionesEjecutadas || {}), verificarEdad: true } : accionesEjecutadas;
+  let accionesResultado = flujo.evento === "edad_sin_dato" ? { ...(accionesEjecutadas || {}), verificarEdad: true } : accionesEjecutadas;
 
   // [ONBOARDING] datos básicos faltantes (uno por vez, como hecho de contexto)
   let characterName = nombrePersonajeDetectado || preferenciaNombre.obtenerNombrePersonaje({
@@ -425,6 +426,28 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const inyeccion = guardia.detectarIntentoInyeccion(mensajeUsuario);
   if (inyeccion.sospechoso) extra.push(guardia.AVISO_INYECCION);
 
+  // [OPENCODE BRIDGE] capa agéntica local (opcional): solo cuando el usuario pide trabajar sobre repos/código en su PC.
+  let bridgeResultado = null;
+  if (opencodeBridge.estaHabilitado()) {
+    try {
+      bridgeResultado = await opencodeBridge.procesarTurno(mensajeUsuario, { userId });
+      if (bridgeResultado) {
+        if (bridgeResultado.contextoLLM) extra.push(bridgeResultado.contextoLLM);
+        accionesResultado = {
+          ...(accionesResultado || {}),
+          bridge: {
+            tipo: bridgeResultado.tipo,
+            estado: bridgeResultado.estado,
+            jobId: bridgeResultado.jobId || null,
+            repo: bridgeResultado.repo || null
+          }
+        };
+      }
+    } catch (error) {
+      console.error("[opencodeBridge] error:", error?.message || error);
+    }
+  }
+
   // [CONTEXT] herramientas + memoria + funciones de la app
   const herramientas = await contextoLLM.obtenerHerramientas(userId, {
     lat: contexto.lat, lon: contexto.lon, ciudad: contexto.ciudad, zonaHoraria: contexto.zonaHoraria, memoria: memoriaHechos,
@@ -454,14 +477,23 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let pistaReaccion = null;
   let pistaGesto = null;
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
-  try {
-    const r = await dolphinClient.chat(mensajes);
-    debugLLM = { ...debugLLM, ...r, respuesta: undefined };
-    respuesta = r.respuesta;
-    if (respuesta) ({ texto: respuesta, emoji: pistaReaccion } = reacciones.parsearPista(respuesta));
-    if (respuesta) ({ texto: respuesta, gesto: pistaGesto } = reaccionAudiovisual.parsearGesto(respuesta));
-  } catch (error) {
-    debugLLM = { ...debugLLM, used: false, error: error.message };
+  if (bridgeResultado?.estado === "running") {
+    // OpenCode sigue ocupando el Ollama local en segundo plano: respondemos inmediato con el estado del job.
+    respuesta = bridgeResultado.textoDirecto;
+    debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_running", bridgeJobId: bridgeResultado.jobId || null };
+  } else {
+    try {
+      const r = await dolphinClient.chat(mensajes);
+      debugLLM = { ...debugLLM, ...r, respuesta: undefined };
+      respuesta = r.respuesta;
+      if (respuesta) ({ texto: respuesta, emoji: pistaReaccion } = reacciones.parsearPista(respuesta));
+      if (respuesta) ({ texto: respuesta, gesto: pistaGesto } = reaccionAudiovisual.parsearGesto(respuesta));
+    } catch (error) {
+      debugLLM = { ...debugLLM, used: false, error: error.message };
+    }
+    if (!respuesta && bridgeResultado?.textoDirecto) {
+      respuesta = bridgeResultado.textoDirecto;
+    }
   }
 
   // [VALIDACIÓN] (1) alarma/evento creado: la respuesta debe decir la fecha y hora exactas programadas; (2) si en este

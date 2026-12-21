@@ -1,0 +1,394 @@
+// herramientas/opencodeBridge.js
+// Capa agéntica local: conecta el backend de ME2 con me2-bridge (OpenCode + Ollama en la PC)
+// sin dependencias externas (usa fetch nativo de Node).
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8787";
+const DEFAULT_WAIT_MS = 25000;
+const POLL_INTERVAL_MS = 1000;
+const REPOS_CACHE_TTL_MS = 30000;
+const MAX_REPLY_CONTEXT_CHARS = 3500;
+
+const estadoUsuarios = new Map();
+let cacheRepos = { expira: 0, lista: [], url: null };
+
+function bridgeUrl() {
+  return String(process.env.ME2_BRIDGE_URL || DEFAULT_BRIDGE_URL).trim().replace(/\/+$/, "");
+}
+
+function tokenFilePath() {
+  const custom = String(process.env.ME2_BRIDGE_TOKEN_FILE || "").trim();
+  if (custom) return custom.startsWith("~/") ? path.join(os.homedir(), custom.slice(2)) : custom;
+  return path.join(os.homedir(), ".config", "me2-bridge", "token");
+}
+
+export function leerToken() {
+  const envTok = String(process.env.ME2_BRIDGE_TOKEN || "").trim();
+  if (envTok) return envTok;
+  try {
+    const file = tokenFilePath();
+    if (fs.existsSync(file)) {
+      const tok = fs.readFileSync(file, "utf8").trim();
+      if (tok) return tok;
+    }
+  } catch {
+    // sin permiso o archivo inexistente
+  }
+  return null;
+}
+
+export function estaHabilitado() {
+  const flag = String(process.env.ME2_BRIDGE_ENABLED ?? "").trim().toLowerCase();
+  if (["false", "0", "off", "no"].includes(flag)) return false;
+  const token = leerToken();
+  if (["true", "1", "on", "yes"].includes(flag)) return Boolean(token);
+  return Boolean(token);
+}
+
+export function obtenerDiagnostico() {
+  const token = leerToken();
+  const flag = String(process.env.ME2_BRIDGE_ENABLED ?? "").trim().toLowerCase();
+  const disabled = ["false", "0", "off", "no"].includes(flag);
+  return {
+    enabled: !disabled && Boolean(token),
+    configured: Boolean(token),
+    url: bridgeUrl()
+  };
+}
+
+async function bridgeFetch(ruta, { method = "GET", body = null, timeoutMs = 10000 } = {}) {
+  const token = leerToken();
+  if (!token) return { ok: false, status: 0, error: "token de me2-bridge no configurado" };
+  const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
+  const opts = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
+  if (body != null) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  try {
+    const res = await fetch(bridgeUrl() + ruta, opts);
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    return {
+      ok: res.ok && Boolean(data?.ok !== false),
+      status: res.status,
+      data,
+      error: data?.error || (!res.ok ? "HTTP " + res.status : null)
+    };
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message || "no se pudo conectar con me2-bridge" };
+  }
+}
+
+export async function verificarSalud(timeoutMs = 1500) {
+  if (!estaHabilitado()) {
+    return { ok: false, status: "off", url: bridgeUrl() };
+  }
+  const res = await bridgeFetch("/health", { timeoutMs });
+  if (!res.ok) {
+    return { ok: false, status: "unreachable", url: bridgeUrl(), error: res.error };
+  }
+  return {
+    ok: true,
+    status: "ok",
+    url: bridgeUrl(),
+    host: res.data?.host || null,
+    model: res.data?.model || null
+  };
+}
+
+export async function listarRepos({ forzar = false } = {}) {
+  const url = bridgeUrl();
+  if (!forzar && cacheRepos.url === url && Date.now() < cacheRepos.expira) {
+    return { ok: true, repos: cacheRepos.lista, githubNotCloned: [] };
+  }
+  const res = await bridgeFetch("/repos", { timeoutMs: 8000 });
+  if (!res.ok) return { ok: false, repos: [], githubNotCloned: [], error: res.error };
+  const repos = Array.isArray(res.data?.repos) ? res.data.repos : [];
+  const githubNotCloned = Array.isArray(res.data?.github_not_cloned) ? res.data.github_not_cloned : [];
+  cacheRepos = { expira: Date.now() + REPOS_CACHE_TTL_MS, lista: repos, url };
+  return { ok: true, repos, githubNotCloned };
+}
+
+function obtenerEstadoUsuario(userId) {
+  const key = String(userId || "anonimo");
+  let st = estadoUsuarios.get(key);
+  if (!st) {
+    st = { lastJobId: null, lastRepo: null, sessionsByRepo: {} };
+    estadoUsuarios.set(key, st);
+  }
+  return st;
+}
+
+export function limpiarEstadoTests() {
+  estadoUsuarios.clear();
+  cacheRepos = { expira: 0, lista: [], url: null };
+}
+
+const RE_CMD_REPOS = /^\/repos(?:\s|$)/i;
+const RE_CMD_ESTADO = /^\/(estado|status|trabajo)(?:\s+([A-Za-z0-9_-]{6,64}))?\s*$/i;
+const RE_CMD_DEV = /^\/(dev|code|opencode|pc)\s+([\s\S]+)$/i;
+
+const RE_PREGUNTA_REPOS = /\b(qu[eé]\s+repos|mis\s+repos|lista(?:me)?\s+(?:los\s+)?repos|repositorios?\s+(?:en\s+(?:mi\s+)?pc|locales|en\s+proyectos))\b/i;
+const RE_PREGUNTA_ESTADO_JOB = /\b(c[oó]mo\s+va\s+(?:el\s+trabajo|la\s+tarea|el\s+job|opencode)|estado\s+del\s+(?:trabajo|job)|termin[oó]\s+(?:el\s+trabajo|la\s+tarea|opencode))\b/i;
+const RE_ACCION_DEV = /\b(revis[aá]|edit[aá]|arregl[aá]|fix(?:e[aá])?|agreg[aá]|cre[aá]|compil[aá]|build|tests?|git\s+(?:status|pull|push|diff|log|commit|branch)|commit|push|pull|refactor(?:iz[aá])?|debug(?:ge[aá])?|corr[eé]|ejecut[aá]|analiz[aá]|inspeccion[aá]|implement[aá]|modific[aá]|busc[aá]\s+en\s+el\s+c[oó]digo|abr[ií]\s+el\s+repo)\b/i;
+const RE_OBJETO_PC = /\b(en\s+mi\s+pc|con\s+opencode|en\s+~\/proyectos|en\s+proyectos|git\s+(?:status|pull|push|diff|commit)|corr[eé]\s+los\s+tests|hac[eé]\s+un\s+commit|repo(?:sitorio)?)\b/i;
+
+function extraerRepoExplicito(texto, nombresRepos = []) {
+  const mBracket = texto.match(/^\[([A-Za-z0-9][A-Za-z0-9._-]{0,99})\]\s+([\s\S]+)$/);
+  if (mBracket) return { repo: mBracket[1], prompt: mBracket[2].trim() };
+
+  const mPrefix = texto.match(/^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})\s+([\s\S]+)$/i);
+  if (mPrefix) return { repo: mPrefix[1], prompt: mPrefix[2].trim() };
+
+  const lower = texto.toLowerCase();
+  for (const name of nombresRepos) {
+    if (!name) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp("(^|[^a-z0-9_-])" + escaped.toLowerCase() + "([^a-z0-9_-]|$)", "i").test(lower)) {
+      return { repo: name, prompt: texto.trim() };
+    }
+  }
+  return { repo: null, prompt: texto.trim() };
+}
+
+export function detectarSolicitudCodigo(mensaje, { repos = [], tieneJobReciente = false } = {}) {
+  const texto = String(mensaje || "").trim();
+  if (!texto) return null;
+  const nombresRepos = repos.map(r => (typeof r === "string" ? r : r?.name)).filter(Boolean);
+
+  if (RE_CMD_REPOS.test(texto) || RE_PREGUNTA_REPOS.test(texto)) {
+    return { tipo: "listar_repos" };
+  }
+
+  const mEstado = texto.match(RE_CMD_ESTADO);
+  if (mEstado) {
+    return { tipo: "estado_job", jobId: mEstado[2] || null };
+  }
+
+  if (tieneJobReciente && RE_PREGUNTA_ESTADO_JOB.test(texto)) {
+    return { tipo: "estado_job", jobId: null };
+  }
+
+  const mDev = texto.match(RE_CMD_DEV);
+  if (mDev) {
+    const { repo, prompt } = extraerRepoExplicito(mDev[2].trim(), nombresRepos);
+    return { tipo: "ejecutar", repo, prompt };
+  }
+
+  const { repo } = extraerRepoExplicito(texto, nombresRepos);
+  if (repo && RE_ACCION_DEV.test(texto)) {
+    return { tipo: "ejecutar", repo, prompt: texto };
+  }
+  if (RE_OBJETO_PC.test(texto) && RE_ACCION_DEV.test(texto)) {
+    return { tipo: "ejecutar", repo, prompt: texto };
+  }
+
+  return null;
+}
+
+function recortar(texto, max = MAX_REPLY_CONTEXT_CHARS) {
+  const s = String(texto || "").trim();
+  if (s.length <= max) return s;
+  return s.slice(0, max) + "\n...[recortado]";
+}
+
+function esperar(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, pollMs = POLL_INTERVAL_MS } = {}) {
+  const st = obtenerEstadoUsuario(userId);
+  const maxWait = Number.isFinite(Number(waitMs)) ? Number(waitMs) : Number(process.env.ME2_BRIDGE_WAIT_MS || DEFAULT_WAIT_MS);
+
+  if (solicitud.tipo === "listar_repos") {
+    const res = await listarRepos({ forzar: true });
+    if (!res.ok) {
+      return {
+        tipo: "listar_repos",
+        estado: "error",
+        error: res.error,
+        textoDirecto: "No pude consultar los repos en tu PC (" + (res.error || "bridge sin respuesta") + ")."
+      };
+    }
+    const locales = res.repos.map(r => r.name + (r.branch ? " (" + r.branch + ")" : ""));
+    const resumen = locales.length ? "Repos en ~/proyectos: " + locales.join(", ") + "." : "No hay repos git clonados en ~/proyectos todavía.";
+    const extras = res.githubNotCloned.length ? " En GitHub sin clonar: " + res.githubNotCloned.slice(0, 10).join(", ") + "." : "";
+    return {
+      tipo: "listar_repos",
+      estado: "done",
+      repos: res.repos,
+      githubNotCloned: res.githubNotCloned,
+      textoDirecto: resumen + extras,
+      contextoLLM: "Herramienta OpenCode/PC (listar_repos): " + resumen + extras
+    };
+  }
+
+  if (solicitud.tipo === "estado_job") {
+    let jobId = solicitud.jobId || st.lastJobId;
+    if (!jobId) {
+      const list = await bridgeFetch("/jobs", { timeoutMs: 8000 });
+      if (list.ok && Array.isArray(list.data?.jobs) && list.data.jobs.length) {
+        jobId = list.data.jobs[0].job_id;
+      }
+    }
+    if (!jobId) {
+      return {
+        tipo: "estado_job",
+        estado: "empty",
+        textoDirecto: "No hay ningún trabajo reciente de OpenCode en tu PC.",
+        contextoLLM: "Herramienta OpenCode/PC (estado): no hay ningún trabajo reciente registrado."
+      };
+    }
+    const res = await bridgeFetch("/jobs/" + encodeURIComponent(jobId), { timeoutMs: 8000 });
+    if (!res.ok) {
+      return {
+        tipo: "estado_job",
+        estado: "error",
+        jobId,
+        error: res.error,
+        textoDirecto: "No pude leer el estado del trabajo " + jobId + " (" + (res.error || "error") + ")."
+      };
+    }
+    const d = res.data || {};
+    st.lastJobId = jobId;
+    if (d.session_id) st.sessionsByRepo[d.repo || "_root"] = d.session_id;
+    if (d.status === "running") {
+      const segs = Math.round(Number(d.elapsed_s || 0));
+      return {
+        tipo: "estado_job",
+        estado: "running",
+        jobId,
+        repo: d.repo || null,
+        elapsedS: segs,
+        textoDirecto: "El trabajo " + jobId + (d.repo ? " en " + d.repo : "") + " sigue corriendo en tu PC (" + segs + "s). Preguntame de nuevo en un ratito con /estado."
+      };
+    }
+    if (d.status === "done") {
+      const reply = recortar(d.reply || "Terminó sin salida de texto.");
+      return {
+        tipo: "estado_job",
+        estado: "done",
+        jobId,
+        repo: d.repo || null,
+        reply,
+        sessionId: d.session_id || null,
+        elapsedS: d.elapsed_s ?? null,
+        textoDirecto: reply,
+        contextoLLM: "Herramienta OpenCode/PC: el trabajo " + jobId + (d.repo ? " en el repo " + d.repo : "") + " terminó en " + (d.elapsed_s ?? "?") + "s.\nResultado de OpenCode:\n" + reply
+      };
+    }
+    const errMsg = d.error || d.stderr || "falló la ejecución";
+    return {
+      tipo: "estado_job",
+      estado: "error",
+      jobId,
+      repo: d.repo || null,
+      error: errMsg,
+      textoDirecto: "El trabajo " + jobId + " terminó con error: " + recortar(errMsg, 600),
+      contextoLLM: "Herramienta OpenCode/PC: el trabajo " + jobId + " falló con error: " + recortar(errMsg, 600)
+    };
+  }
+
+  // tipo === ejecutar
+  const repo = solicitud.repo || null;
+  const sessionKey = repo || "_root";
+  const body = { message: solicitud.prompt };
+  if (repo) body.repo = repo;
+  if (st.sessionsByRepo[sessionKey]) body.session_id = st.sessionsByRepo[sessionKey];
+
+  const created = await bridgeFetch("/jobs", { method: "POST", body, timeoutMs: 10000 });
+  if (!created.ok || !created.data?.job_id) {
+    return {
+      tipo: "ejecutar",
+      estado: "error",
+      repo,
+      error: created.error || "no se pudo iniciar el trabajo",
+      textoDirecto: "No pude lanzar OpenCode en tu PC (" + (created.error || "bridge sin respuesta") + ")."
+    };
+  }
+
+  const jobId = created.data.job_id;
+  st.lastJobId = jobId;
+  if (repo) st.lastRepo = repo;
+
+  const deadline = Date.now() + Math.max(0, maxWait);
+  let ultimo = created.data;
+  while (Date.now() < deadline) {
+    await esperar(Math.min(pollMs, Math.max(50, deadline - Date.now())));
+    const poll = await bridgeFetch("/jobs/" + encodeURIComponent(jobId), { timeoutMs: 8000 });
+    if (!poll.ok) continue;
+    ultimo = poll.data || ultimo;
+    if (ultimo.status === "done" || ultimo.status === "error") break;
+  }
+
+  if (ultimo.session_id) st.sessionsByRepo[sessionKey] = ultimo.session_id;
+
+  if (ultimo.status === "done") {
+    const reply = recortar(ultimo.reply || "Listo, OpenCode terminó sin texto adicional.");
+    return {
+      tipo: "ejecutar",
+      estado: "done",
+      jobId,
+      repo: ultimo.repo || repo,
+      reply,
+      sessionId: ultimo.session_id || null,
+      elapsedS: ultimo.elapsed_s ?? null,
+      textoDirecto: reply,
+      contextoLLM: "Herramienta OpenCode/PC ejecutó el pedido del usuario" + (repo ? " en el repo " + repo : "") + " (job " + jobId + ", " + (ultimo.elapsed_s ?? "?") + "s).\nResultado:\n" + reply
+    };
+  }
+
+  if (ultimo.status === "error") {
+    const errMsg = ultimo.error || ultimo.stderr || "falló la ejecución";
+    return {
+      tipo: "ejecutar",
+      estado: "error",
+      jobId,
+      repo: ultimo.repo || repo,
+      error: errMsg,
+      textoDirecto: "OpenCode terminó con error" + (repo ? " en " + repo : "") + ": " + recortar(errMsg, 600),
+      contextoLLM: "Herramienta OpenCode/PC falló" + (repo ? " en el repo " + repo : "") + " (job " + jobId + "): " + recortar(errMsg, 600)
+    };
+  }
+
+  const segs = Math.round(Number(ultimo.elapsed_s || maxWait / 1000));
+  return {
+    tipo: "ejecutar",
+    estado: "running",
+    jobId,
+    repo: ultimo.repo || repo,
+    elapsedS: segs,
+    textoDirecto: "Lo mandé a correr en tu PC con OpenCode" + (repo ? " sobre " + repo : "") + " (trabajo " + jobId + "). Como puede tardar un poco, sigue en segundo plano sin que se corte si cambiás de app; preguntame «¿cómo va el trabajo?» o mandá /estado en un momento."
+  };
+}
+
+export async function procesarTurno(mensaje, { userId = "anonimo", waitMs, pollMs } = {}) {
+  if (!estaHabilitado()) return null;
+  const st = obtenerEstadoUsuario(userId);
+  let repos = [];
+  const texto = String(mensaje || "").trim();
+  if (!RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto)) {
+    const res = await listarRepos();
+    if (res.ok) repos = res.repos;
+  }
+  const solicitud = detectarSolicitudCodigo(texto, { repos, tieneJobReciente: Boolean(st.lastJobId) });
+  if (!solicitud) return null;
+  return ejecutarEnBridge(solicitud, { userId, waitMs, pollMs });
+}
+
+export default {
+  leerToken,
+  estaHabilitado,
+  obtenerDiagnostico,
+  verificarSalud,
+  listarRepos,
+  detectarSolicitudCodigo,
+  ejecutarEnBridge,
+  procesarTurno,
+  limpiarEstadoTests
+};
