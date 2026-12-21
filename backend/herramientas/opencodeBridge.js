@@ -118,7 +118,7 @@ function obtenerEstadoUsuario(userId) {
   const key = String(userId || "anonimo");
   let st = estadoUsuarios.get(key);
   if (!st) {
-    st = { lastJobId: null, lastRepo: null, sessionsByRepo: {} };
+    st = { lastJobId: null, lastRepo: null, sessionsByRepo: {}, lastJobPending: false, resultadoSinEntregar: null };
     estadoUsuarios.set(key, st);
   }
   return st;
@@ -135,7 +135,20 @@ const RE_CMD_DEV = /^\/(dev|code|opencode|pc|github|gh)\s+([\s\S]+)$/i;
 const RE_CMD_GITHUB = /^\/(github|gh)\s*$/i;
 
 const RE_PREGUNTA_REPOS = /\b(qu[eé]\s+repos|mis\s+repos|lista(?:me)?\s+(?:los\s+)?repos|repositorios?\s+(?:en\s+(?:mi\s+)?pc|locales|en\s+proyectos))\b/i;
-const RE_PREGUNTA_ESTADO_JOB = /\b(c[oó]mo\s+va\s+(?:el\s+trabajo|la\s+tarea|el\s+job|opencode)|estado\s+del\s+(?:trabajo|job)|termin[oó]\s+(?:el\s+trabajo|la\s+tarea|opencode))\b/i;
+// Preguntas de estado y repreguntas naturales ("QUE HICISTE?", "terminaste?", "ya está?", "y?").
+// Solo se usan cuando hay un trabajo reciente (tieneJobReciente), así no desvían la charla normal.
+const RE_PREGUNTA_ESTADO_JOB = new RegExp([
+  "\\b(?:c[oó]mo\\s+va\\s+(?:el\\s+trabajo|la\\s+tarea|el\\s+job|opencode)|estado\\s+del\\s+(?:trabajo|job)|termin[oó]\\s+(?:el\\s+trabajo|la\\s+tarea|opencode))(?![\p{L}\p{N}_])",
+  "\\bqu[eé]\\s+(?:hiciste|pas[oó]|encontraste|hizo|dijo|sali[oó]|hay|onda)(?![\p{L}\p{N}_])",
+  "\\b(?:ya\\s+)?(?:terminaste|termin[oó]|est[aá]|listo|qued[oó]|pudiste|lo\\s+hiciste)(?![\\p{L}\\p{N}_])",
+  "\\bc[oó]mo\\s+(?:va|qued[oó]|sali[oó]|fue|te\\s+fue|ven[ií]s)(?![\p{L}\p{N}_])",
+  "\\b(?:avanz[oó]|segu[ií]s|novedades|resultado)(?![\p{L}\p{N}_])",
+  // "y?" / "y" solos: anclado para no capturar cualquier frase con la palabra "y".
+  "^\\s*[¿¡]?\\s*y\\s*[?!.…]*\\s*$"
+].join("|"), "iu");
+const GUARD_TIMEOUT_MS = 3000;
+const HISTORIAL_TURNOS = 6;
+const HISTORIAL_MAX_CHARS = 300;
 const RE_ACCION_DEV = /\b(revis[aá]|edit[aá]|arregl[aá]|fix(?:e[aá])?|agreg[aá]|cre[aá]|compil[aá]|build|tests?|git\s+(?:status|pull|push|diff|log|commit|branch)|commit|push|pull|refactor(?:iz[aá])?|debug(?:ge[aá])?|corr[eé]|ejecut[aá]|analiz[aá]|inspeccion[aá]|implement[aá]|modific[aá]|busc[aá]\s+en\s+el\s+c[oó]digo|abr[ií]\s+el\s+repo)\b/i;
 const RE_OBJETO_PC = /\b(en\s+mi\s+pc|con\s+opencode|en\s+~\/proyectos|en\s+proyectos|git\s+(?:status|pull|push|diff|commit)|corr[eé]\s+los\s+tests|hac[eé]\s+un\s+commit|repo(?:sitorio)?)\b/i;
 
@@ -224,9 +237,29 @@ export const ENCUADRE_OPENCODE = [
   "Le respondés al usuario directamente como ME2: hablá natural, en español rioplatense, breve y en texto plano, sin títulos Markdown (#), sin negritas (**) ni formato de más."
 ].join(" ");
 
-function encuadrarPrompt(prompt, repo) {
+function bloqueHistorial(historial) {
+  if (!Array.isArray(historial) || !historial.length) return "";
+  const turnos = historial
+    .map(m => {
+      if (typeof m === "string") return { quien: "Conversación", texto: m };
+      const texto = String(m?.mensaje ?? m?.text ?? m?.content ?? "").trim();
+      const tipo = String(m?.tipo ?? m?.role ?? "").toLowerCase();
+      const quien = ["asistente", "assistant", "me2"].includes(tipo) ? "ME2" : "Usuario";
+      return { quien, texto };
+    })
+    .filter(t => t.texto)
+    .slice(-HISTORIAL_TURNOS)
+    .map(t => t.quien + ": " + (t.texto.length > HISTORIAL_MAX_CHARS ? t.texto.slice(0, HISTORIAL_MAX_CHARS) + "…" : t.texto));
+  if (!turnos.length) return "";
+  return "Contexto reciente de la conversación:\n" + turnos.join("\n") + "\n\n";
+}
+
+export function encuadrarPrompt(prompt, repo, historial = [], resultadoPrevio = null) {
   const donde = repo ? " Repo de trabajo: " + repo + "." : " Si no se indica un repo, trabajá desde ~/proyectos.";
-  return ENCUADRE_OPENCODE + donde + "\n\nPedido del usuario:\n" + String(prompt || "").trim();
+  const previo = resultadoPrevio
+    ? "Resultado del trabajo anterior de OpenCode en la PC (terminó en segundo plano):\n" + recortar(resultadoPrevio, 1500) + "\n\n"
+    : "";
+  return ENCUADRE_OPENCODE + donde + "\n\n" + bloqueHistorial(historial) + previo + "Pedido del usuario:\n" + String(prompt || "").trim();
 }
 function recortar(texto, max = MAX_REPLY_CONTEXT_CHARS) {
   const s = String(texto || "").trim();
@@ -238,7 +271,7 @@ function esperar(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, pollMs = POLL_INTERVAL_MS } = {}) {
+export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, pollMs = POLL_INTERVAL_MS, historial = [] } = {}) {
   const st = obtenerEstadoUsuario(userId);
   const maxWait = Number.isFinite(Number(waitMs)) ? Number(waitMs) : Number(process.env.ME2_BRIDGE_WAIT_MS || DEFAULT_WAIT_MS);
 
@@ -296,6 +329,7 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
     if (d.session_id) st.sessionsByRepo[d.repo || "_root"] = d.session_id;
     if (d.status === "running") {
       const segs = Math.round(Number(d.elapsed_s || 0));
+      st.lastJobPending = true;
       return {
         tipo: "estado_job",
         estado: "running",
@@ -305,6 +339,8 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
         textoDirecto: "El trabajo " + jobId + (d.repo ? " en " + d.repo : "") + " sigue corriendo en tu PC (" + segs + "s). Preguntame de nuevo en un ratito con /estado."
       };
     }
+    st.lastJobPending = false;
+    if (jobId === st.lastJobId) st.resultadoSinEntregar = null;
     if (d.status === "done") {
       const reply = recortar(d.reply || "Terminó sin salida de texto.");
       return {
@@ -334,7 +370,9 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
   // tipo === ejecutar
   const repo = solicitud.repo || null;
   const sessionKey = repo || "_root";
-  const body = { message: encuadrarPrompt(solicitud.prompt, repo) };
+  const resultadoPrevio = st.resultadoSinEntregar;
+  st.resultadoSinEntregar = null;
+  const body = { message: encuadrarPrompt(solicitud.prompt, repo, historial, resultadoPrevio) };
   if (repo) body.repo = repo;
   if (st.sessionsByRepo[sessionKey]) body.session_id = st.sessionsByRepo[sessionKey];
 
@@ -364,6 +402,9 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
   }
 
   if (ultimo.session_id) st.sessionsByRepo[sessionKey] = ultimo.session_id;
+
+  if (ultimo.status === "done" || ultimo.status === "error") st.lastJobPending = false;
+  else st.lastJobPending = true;
 
   if (ultimo.status === "done") {
     const reply = recortar(ultimo.reply || "Listo, OpenCode terminó sin texto adicional.");
@@ -404,18 +445,101 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
   };
 }
 
-export async function procesarTurno(mensaje, { userId = "anonimo", waitMs, pollMs } = {}) {
+function resumenResultadoTerminado(d, jobId) {
+  if (d.status === "done") {
+    const reply = recortar(d.reply || "Terminó sin salida de texto.");
+    return "[TRABAJO OPENCODE TERMINADO EN SEGUNDO PLANO: el trabajo " + jobId + (d.repo ? " en " + d.repo : "") +
+      " terminó y su resultado todavía no se le mostró al usuario. Si viene al caso, contale qué se hizo o preguntale si quiere verlo; no digas que no sabés qué se hizo.]\nResultado de OpenCode:\n" + reply;
+  }
+  const errMsg = d.error || d.stderr || "falló la ejecución";
+  return "[TRABAJO OPENCODE TERMINADO EN SEGUNDO PLANO: el trabajo " + jobId + " terminó con error y el usuario todavía no lo sabe: " + recortar(errMsg, 600) + "]";
+}
+
+function resultadoEstadoTerminado(d, jobId) {
+  if (d.status === "done") {
+    const reply = recortar(d.reply || "Terminó sin salida de texto.");
+    return {
+      tipo: "estado_job", estado: "done", jobId, repo: d.repo || null, reply,
+      sessionId: d.session_id || null, elapsedS: d.elapsed_s ?? null,
+      textoDirecto: reply,
+      contextoLLM: "Herramienta OpenCode/PC: el trabajo " + jobId + " terminó.\nResultado de OpenCode:\n" + reply
+    };
+  }
+  const errMsg = d.error || d.stderr || "falló la ejecución";
+  return {
+    tipo: "estado_job", estado: "error", jobId, repo: d.repo || null, error: errMsg,
+    textoDirecto: "El trabajo " + jobId + " terminó con error: " + recortar(errMsg, 600),
+    contextoLLM: "Herramienta OpenCode/PC: el trabajo " + jobId + " falló con error: " + recortar(errMsg, 600)
+  };
+}
+
+// Guardia de GPU: mientras un trabajo de OpenCode sigue corriendo en la única GPU de la PC, cualquier mensaje
+// que llegue a Ollama (chat normal u otro trabajo de OpenCode) queda en cola y el celular corta con timeout.
+// Si hay un trabajo pendiente se consulta su estado rápido y:
+//  - si sigue corriendo, se responde al instante sin tocar Ollama ni lanzar otro trabajo;
+//  - si ya terminó, se entrega el resultado (si preguntan por él) o se sigue con el pedido nuevo llevando el resultado.
+async function guardiaTrabajoPendiente(st, texto) {
+  const jobId = st.lastJobId;
+  const res = await bridgeFetch("/jobs/" + encodeURIComponent(jobId), { timeoutMs: GUARD_TIMEOUT_MS });
+  if (!res.ok) {
+    if (res.status === 404) { st.lastJobPending = false; return null; }
+    // No se pudo confirmar que terminó: no arriesgamos la cola de la GPU.
+    return {
+      tipo: "estado_job", estado: "running", jobId, repo: st.lastRepo || null,
+      textoDirecto: "Tengo un trabajo de OpenCode en tu PC (" + jobId + ") y ahora no pude confirmar si ya terminó. Como usa la GPU, no arranco otra cosa encima; preguntame de nuevo en un cachito con /estado."
+    };
+  }
+  const d = res.data || {};
+  if (d.status !== "done" && d.status !== "error") {
+    const segs = Math.round(Number(d.elapsed_s || 0));
+    return {
+      tipo: "estado_job", estado: "running", jobId, repo: d.repo || st.lastRepo || null, elapsedS: segs,
+      textoDirecto: "Sigo corriendo el trabajo anterior en tu PC (" + jobId + ", lleva " + segs + " s). Como usa la GPU, apenas termine te paso el resultado; preguntame en un cachito."
+    };
+  }
+  st.lastJobPending = false;
+  if (d.session_id) st.sessionsByRepo[d.repo || "_root"] = d.session_id;
+  if (RE_PREGUNTA_ESTADO_JOB.test(texto)) {
+    st.resultadoSinEntregar = null;
+    return resultadoEstadoTerminado(d, jobId);
+  }
+  st.resultadoSinEntregar = resumenResultadoTerminado(d, jobId);
+  return null;
+}
+
+export async function procesarTurno(mensaje, { userId = "anonimo", waitMs, pollMs, historial = [] } = {}) {
   if (!estaHabilitado()) return null;
   const st = obtenerEstadoUsuario(userId);
   let repos = [];
   const texto = String(mensaje || "").trim();
+
+  if (st.lastJobId && st.lastJobPending && !RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto)) {
+    const guardia = await guardiaTrabajoPendiente(st, texto);
+    if (guardia) return guardia;
+  }
+
   if (!RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto)) {
     const res = await listarRepos();
     if (res.ok) repos = res.repos;
   }
   const solicitud = detectarSolicitudCodigo(texto, { repos, tieneJobReciente: Boolean(st.lastJobId) });
-  if (!solicitud) return null;
-  return ejecutarEnBridge(solicitud, { userId, waitMs, pollMs });
+  if (!solicitud) {
+    // Charla normal: si un trabajo en segundo plano terminó sin mostrarse, se lo pasamos al modelo del chat.
+    if (st.resultadoSinEntregar) {
+      const contextoLLM = st.resultadoSinEntregar;
+      st.resultadoSinEntregar = null;
+      return { tipo: "contexto_job", estado: "contexto", jobId: st.lastJobId, repo: st.lastRepo || null, contextoLLM };
+    }
+    return null;
+  }
+  const pendienteAntes = st.resultadoSinEntregar;
+  const resultado = await ejecutarEnBridge(solicitud, { userId, waitMs, pollMs, historial });
+  // /repos o listar_repos no consumen el resultado pendiente: lo sumamos al contexto de este turno.
+  if (resultado && pendienteAntes && st.resultadoSinEntregar === pendienteAntes) {
+    resultado.contextoLLM = [resultado.contextoLLM, pendienteAntes].filter(Boolean).join("\n");
+    st.resultadoSinEntregar = null;
+  }
+  return resultado;
 }
 
 export default {
@@ -425,6 +549,7 @@ export default {
   verificarSalud,
   listarRepos,
   detectarSolicitudCodigo,
+  encuadrarPrompt,
   ejecutarEnBridge,
   procesarTurno,
   limpiarEstadoTests

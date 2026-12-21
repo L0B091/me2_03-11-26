@@ -456,7 +456,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let bridgeResultado = null;
   if (opencodeBridge.estaHabilitado()) {
     try {
-      bridgeResultado = await opencodeBridge.procesarTurno(mensajeUsuario, { userId });
+      bridgeResultado = await opencodeBridge.procesarTurno(mensajeUsuario, { userId, historial: historialPrevio });
       if (bridgeResultado) {
         if (bridgeResultado.contextoLLM) extra.push(bridgeResultado.contextoLLM);
         accionesResultado = {
