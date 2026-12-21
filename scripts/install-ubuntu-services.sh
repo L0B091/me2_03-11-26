@@ -148,6 +148,7 @@ Environment=JAVA_HOME=${JAVA17_HOME}
 Environment=ME2_REPOS_DIR=${TARGET_HOME}/proyectos
 Environment=ME2_BRIDGE_HOST=0.0.0.0
 Environment=ME2_BRIDGE_PORT=8787
+Environment=ME2_BRIDGE_AUDIT_FILE=${TARGET_HOME}/.config/me2-bridge/audit.jsonl
 ExecStart=${PYTHON_BIN} ${BRIDGE_DST}
 Restart=always
 RestartSec=5

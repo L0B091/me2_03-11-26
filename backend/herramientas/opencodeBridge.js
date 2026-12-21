@@ -131,6 +131,10 @@ export function limpiarEstadoTests() {
 
 const RE_CMD_REPOS = /^\/repos(?:\s|$)/i;
 const RE_CMD_ESTADO = /^\/(estado|status|trabajo)(?:\s+([A-Za-z0-9_-]{6,64}))?\s*$/i;
+// Auditoría: /auditoria y frases naturales para ver qué hizo OpenCode en la PC.
+const RE_CMD_AUDITORIA = /^\/(?:auditoria|auditoría|audit)(?:\s|$)/i;
+const RE_PREGUNTA_AUDITORIA = /\b(?:log\s+de\s+auditor[ií]a|auditor[ií]a|qu[eé]\s+comandos\s+(?:corri[oó]|ejecut[oó]|us[oó])|mostr[aá](?:me)?\s+(?:la\s+|el\s+log\s+de\s+)?auditor[ií]a)(?![\p{L}\p{N}_])/iu;
+const AUDIT_LIMIT = 15;
 const RE_CMD_DEV = /^\/(dev|code|opencode|pc|github|gh)\s+([\s\S]+)$/i;
 const RE_CMD_GITHUB = /^\/(github|gh)\s*$/i;
 
@@ -187,6 +191,10 @@ export function detectarSolicitudCodigo(mensaje, { repos = [], tieneJobReciente 
     return { tipo: "listar_repos" };
   }
 
+  if (RE_CMD_AUDITORIA.test(texto) || RE_PREGUNTA_AUDITORIA.test(texto)) {
+    return { tipo: "auditoria" };
+  }
+
   const mEstado = texto.match(RE_CMD_ESTADO);
   if (mEstado) {
     return { tipo: "estado_job", jobId: mEstado[2] || null };
@@ -233,6 +241,10 @@ export const ENCUADRE_OPENCODE = [
   "Tenés acceso real a la terminal, al sistema de archivos y a TODAS las herramientas instaladas en su PC: programación, repos y GitHub CLI (`gh`, autenticado como L0B091), desarrollo Android (Android Studio, Android SDK en ANDROID_HOME=~/Android/Sdk con las APIs 34 y 35 y platform-tools/adb, JDK 17 en JAVA_HOME), ComfyUI, Blender, ffmpeg, correo/mails y scripts, y los servicios locales (Ollama, systemd, Tailscale).",
   "Para proyectos Android: compilá con ./gradlew (por ejemplo ./gradlew assembleDebug, que deja el APK en app/build/outputs/apk/), corré tests con ./gradlew test y usá adb para instalar o probar en el celular o emulador.",
   "ComfyUI está en ~/ComfyUI y se usa a demanda (no arranca solo): para iniciarlo ejecutá ~/ComfyUI/run-comfyui.sh, que primero libera la VRAM de la RTX 5060 deteniendo los modelos cargados en Ollama, y después usá su API en http://127.0.0.1:8188 (desde el celular, por Tailscale, en http://100.127.209.28:8188). No dejes ComfyUI y Ollama usando la GPU al mismo tiempo.",
+  "Tenés autonomía total para trabajar dentro de ~/proyectos, ~/ComfyUI y ~/Android con todas sus herramientas: Android SDK (./gradlew, adb), git, gh, ComfyUI, Blender, ffmpeg, Node, Python, tests y builds.",
+  "NUNCA ejecutes acciones destructivas o irreversibles: rm -rf fuera de carpetas temporales o de build (build/, app/build/, node_modules, .gradle), git push --force (ni -f), gh repo delete, borrar archivos del usuario fuera de ~/proyectos, ~/ComfyUI y ~/Android, leer o mostrar secretos, tokens, contraseñas o claves SSH, ni usar sudo.",
+  "Cuando hagas cambios de código que haya que subir a un repo, trabajá prolijo: nunca hagas push forzado ni pises main de forma destructiva; si hace falta, usá una rama nueva y avisale al usuario.",
+  "Si un pedido implica algo destructivo, no lo hagas: explicá qué candado lo impide y ofrecé una alternativa segura.",
   "No digas que no tenés acceso a la PC, a GitHub ni a sus herramientas: revisá, consultá o ejecutá lo que haga falta y respondé con lo que encontraste o hiciste, en español rioplatense y de forma breve.",
   "Le respondés al usuario directamente como ME2: hablá natural, en español rioplatense, breve y en texto plano, sin títulos Markdown (#), sin negritas (**) ni formato de más."
 ].join(" ");
@@ -271,7 +283,78 @@ function esperar(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const EVENTOS_AUDITORIA = {
+  job_started: "arrancó",
+  job_done: "terminó bien",
+  job_error: "terminó con error",
+  blocked: "BLOQUEADO por seguridad",
+  chat_done: "chat terminó bien",
+  chat_error: "chat terminó con error"
+};
+
+function horaAuditoria(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return String(ts || "?");
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    timeZone: process.env.ME2_TZ || "America/Argentina/Buenos_Aires"
+  }).format(d).replace(",", "");
+}
+
+export function resumirAuditoria(entries) {
+  const lista = Array.isArray(entries) ? entries : [];
+  if (!lista.length) return "El log de auditoría de tu PC todavía está vacío: no hay acciones registradas.";
+  const lineas = lista.map(e => {
+    const partes = [horaAuditoria(e?.ts), EVENTOS_AUDITORIA[e?.event] || String(e?.event || "?")];
+    if (e?.job_id) partes.push(String(e.job_id));
+    if (e?.repo) partes.push("en " + e.repo);
+    if (e?.event === "blocked" && e?.blocked_reason) partes.push("(regla: " + e.blocked_reason + ")");
+    else if (e?.exit_code != null && e?.event !== "job_started") partes.push("(código " + e.exit_code + (e?.elapsed_s != null ? ", " + Math.round(Number(e.elapsed_s)) + "s" : "") + ")");
+    const pedido = String(e?.prompt_preview || "").trim();
+    return "- " + partes.join(" · ") + (pedido ? ": " + (pedido.length > 140 ? pedido.slice(0, 140) + "…" : pedido) : "");
+  });
+  return "Últimas " + lista.length + " acciones registradas en tu PC (hora de Argentina, más nuevas primero):\n" + lineas.join("\n");
+}
+
+async function consultarAuditoria() {
+  const res = await bridgeFetch("/audit?limit=" + AUDIT_LIMIT, { timeoutMs: 8000 });
+  if (!res.ok) {
+    const viejo = res.status === 404 ? " Tu PC todavía tiene una versión del puente sin auditoría; actualizala con git pull y sudo bash scripts/install-ubuntu-services.sh." : "";
+    return {
+      tipo: "auditoria",
+      estado: "error",
+      error: res.error,
+      textoDirecto: "No pude leer el log de auditoría de tu PC (" + (res.error || "bridge sin respuesta") + ")." + viejo
+    };
+  }
+  const entries = Array.isArray(res.data?.entries) ? res.data.entries : [];
+  const resumen = resumirAuditoria(entries);
+  return {
+    tipo: "auditoria",
+    estado: "done",
+    entries,
+    textoDirecto: resumen,
+    contextoLLM: "Herramienta OpenCode/PC (auditoría):\n" + resumen
+  };
+}
+
+function resultadoBloqueado(data, repo) {
+  const motivo = String(data?.error || "").trim() ||
+    ("Frené este pedido por seguridad" + (data?.blocked_reason ? ": implica " + data.blocked_reason : "") + ". No ejecuté nada en tu PC.");
+  return {
+    tipo: "ejecutar",
+    estado: "blocked",
+    blocked: true,
+    regla: data?.rule || null,
+    repo: repo || null,
+    textoDirecto: motivo,
+    contextoLLM: "Herramienta OpenCode/PC: el pedido fue BLOQUEADO por un candado de seguridad y no se ejecutó. Motivo: " + motivo
+  };
+}
+
 export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, pollMs = POLL_INTERVAL_MS, historial = [] } = {}) {
+  if (solicitud.tipo === "auditoria") return consultarAuditoria();
+
   const st = obtenerEstadoUsuario(userId);
   const maxWait = Number.isFinite(Number(waitMs)) ? Number(waitMs) : Number(process.env.ME2_BRIDGE_WAIT_MS || DEFAULT_WAIT_MS);
 
@@ -377,6 +460,9 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
   if (st.sessionsByRepo[sessionKey]) body.session_id = st.sessionsByRepo[sessionKey];
 
   const created = await bridgeFetch("/jobs", { method: "POST", body, timeoutMs: 10000 });
+  if (created.data?.blocked === true || (created.status === 403 && created.data?.blocked)) {
+    return resultadoBloqueado(created.data, repo);
+  }
   if (!created.ok || !created.data?.job_id) {
     return {
       tipo: "ejecutar",
@@ -513,12 +599,13 @@ export async function procesarTurno(mensaje, { userId = "anonimo", waitMs, pollM
   let repos = [];
   const texto = String(mensaje || "").trim();
 
-  if (st.lastJobId && st.lastJobPending && !RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto)) {
+  const consultaAuditoria = RE_CMD_AUDITORIA.test(texto) || RE_PREGUNTA_AUDITORIA.test(texto);
+  if (st.lastJobId && st.lastJobPending && !RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto) && !consultaAuditoria) {
     const guardia = await guardiaTrabajoPendiente(st, texto);
     if (guardia) return guardia;
   }
 
-  if (!RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto)) {
+  if (!RE_CMD_REPOS.test(texto) && !RE_CMD_ESTADO.test(texto) && !consultaAuditoria) {
     const res = await listarRepos();
     if (res.ok) repos = res.repos;
   }
@@ -551,6 +638,7 @@ export default {
   detectarSolicitudCodigo,
   encuadrarPrompt,
   ejecutarEnBridge,
+  resumirAuditoria,
   procesarTurno,
   limpiarEstadoTests
 };
