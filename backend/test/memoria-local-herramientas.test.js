@@ -9,7 +9,7 @@ import { evaluarAutonomia } from "../orquestador/orquestadorNotificaciones.js";
 process.env.ME2_DEV_DEFAULT_LOCATION = "false";
 const memoriaAndroid = extra => ({ source: "android_local_primary", recentConversation: [], persistentMemories: [], importantMemories: [], ...extra });
 
-test("A5: Android recibe gustos y ubicación geocodificada para su memoria local (sin persistir en el servidor)", async () => {
+test("A5: Android recibe gustos y ubicación geocodificada para su memoria local (con espejo en disco del servidor)", async () => {
   _setGeocodificar(async nombre => ({ ciudad: nombre, lat: -32.95, lon: -60.66, zonaHoraria: "America/Argentina/Cordoba" }));
   const userId = `a5-${crypto.randomBytes(4).toString("hex")}`;
   try {
@@ -19,7 +19,8 @@ test("A5: Android recibe gustos y ubicación geocodificada para su memoria local
     assert.equal(r.memoriaLocalDelta.ubicacion.lat, -32.95);
     assert.match(r.debug.contexto, /Gustos del usuario: ajedrez/);
     assert.doesNotMatch(r.debug.contexto, /ubicación del usuario es desconocida/);
-    assert.equal(memoriaConversacional.obtener(userId).gustos.length, 0, "el servidor no guarda la memoria de Android");
+    // Desde el enlace con la PC, el servidor guarda además un espejo en disco de la memoria de Android.
+    assert.deepEqual(memoriaConversacional.obtener(userId).gustos, ["ajedrez"], "el servidor guarda un espejo en disco de la memoria de Android");
   } finally {
     _setGeocodificar(null);
   }

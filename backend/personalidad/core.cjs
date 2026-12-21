@@ -61,6 +61,10 @@ function buildEstadoLine(state = {}) {
   ];
   if (s.pensamiento) partes.push(`pensamiento="${String(s.pensamiento).replace(/["\n\r]/g, " ").slice(0, 160).trim()}"`);
   partes.push(`propuesta=${enumVal("propuesta", s.propuesta)}`);
+  if (s.porcentajeEnlace != null && Number.isFinite(Number(s.porcentajeEnlace))) {
+    partes.push(`enlace_psicologico=${Math.max(0, Math.min(100, Math.round(Number(s.porcentajeEnlace))))}%`);
+    if (Number.isFinite(Number(s.horasInteraccion))) partes.push(`horas_interaccion=${Math.round(Number(s.horasInteraccion) * 10) / 10}`);
+  }
   return `[ESTADO] ${partes.reduce((a, b) => a + " · " + b)}`;
 }
 

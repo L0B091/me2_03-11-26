@@ -256,6 +256,18 @@ function ejecutarAcciones(userId, mensaje, persistir, zonaHoraria = null, evento
   return { acciones, resultado, agenda: null };
 }
 
+// Respuesta corta con el nombre: "Emanuel", "soy Emanuel", "decime Ema".
+const NO_NOMBRE_CORTO = /^(hola|buenas|buen d[ií]a|buenas tardes|buenas noches|s[ií]|no|ok|dale|gracias|bien|todo bien|nada|qu[eé]|c[oó]mo|hey)$/i;
+function nombreCortoRespuesta(mensaje) {
+  const limpio = String(mensaje || "").trim()
+    .replace(/^(?:soy|me dicen|decime|llamame|llámame|me llamo|mi nombre es)\s+/i, "")
+    .replace(/[.!¡¿?,;:"']+/g, "").trim();
+  if (!limpio || NO_NOMBRE_CORTO.test(limpio)) return null;
+  const palabras = limpio.split(/\s+/);
+  if (palabras.length > 2 || palabras.some(p => !/^[A-Za-zÁÉÍÓÚÑáéíóúñü-]{2,20}$/.test(p))) return null;
+  return palabras.map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(" ");
+}
+
 function memoriaVacia(userId) {
   return { userId, nombre: null, ciudad: null, ubicacion: null, gustos: [], disgustos: [], hechos: [], onboarding: { pendiente: null, horaConfirmada: null }, actualizado: null };
 }
@@ -285,9 +297,13 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   }
 
   // Actividad (bitácora) + historial del mensaje del usuario (solo clientes sin memoria local primaria).
-  if (persistirEnServidor && userId !== "anonimo") {
+  // Android (memoria local primaria): igual se registra en disco del servidor la actividad (horas de interacción)
+  // y una copia del historial, para que el enlace y la memoria real persistan en la PC.
+  const espejoDisco = !persistirEnServidor && userId !== "anonimo";
+  let actividadTurno = null;
+  if ((persistirEnServidor || espejoDisco) && userId !== "anonimo") {
     try {
-      registrarActividad.registrarActividad(userId, new Date());
+      actividadTurno = registrarActividad.registrarActividad(userId, new Date());
       historialConversacion.registrarMensaje(userId, mensajeUsuario, "usuario");
     } catch (error) {
       console.error("Error registrando actividad/historial:", error.message);
@@ -298,12 +314,22 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let memoriaEscritura = null;
   // Anónimo (solo dev/demo): sin memoria ni historial del servidor (sería compartido entre todos los anónimos).
   let memoriaHechos = esAnonimo ? memoriaVacia(userId) : memoriaConversacional.obtener(userId);
-  if (persistirEnServidor && userId !== "anonimo") {
+  if ((persistirEnServidor || espejoDisco) && userId !== "anonimo") {
     const r = memoriaConversacional.registrar(userId, mensajeUsuario);
     memoriaHechos = r.memoria;
     memoriaEscritura = { hechos: r.extraido, cambios: r.cambios };
     estadoEmocional.registrar(userId, mensajeUsuario);
     continuidad.registrar(userId, mensajeUsuario);
+  }
+  // Respuesta corta con el nombre ("Emanuel") justo después de que ME2 preguntó cómo se llama: se guarda en disco.
+  if ((persistirEnServidor || espejoDisco) && userId !== "anonimo" && !memoriaHechos?.nombre) {
+    const ultimoAsistente = [...historialPrevio].reverse().find(m => m?.tipo === "asistente");
+    const preguntoNombre = ultimoAsistente && /c[oó]mo (te llam[aá]s|quer[eé]s que te llame|te gustar[ií]a que te llame)|tu nombre|c[oó]mo te digo/i.test(String(ultimoAsistente.mensaje || ""));
+    const corto = preguntoNombre ? nombreCortoRespuesta(mensajeUsuario) : null;
+    if (corto) {
+      memoriaHechos = memoriaConversacional.actualizarCampos(userId, { nombre: corto }) || { ...memoriaHechos, nombre: corto };
+      try { datosUsuario.actualizar(userId, { identidad: { nombre: corto, apodo: corto } }); } catch (error) { console.error("[nombre] datosUsuario:", error.message); }
+    }
   }
   let memoriaLocalDelta = null;
   if (memoriaLocal) {
@@ -458,17 +484,17 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const hayRecuerdosGuardados = Boolean(memoriaHechos?.nombre) || [memoriaHechos?.hechos, memoriaHechos?.gustos, memoriaHechos?.disgustos]
     .some(a => Array.isArray(a) && a.some(x => String(x || '').trim()));
   if (!hayHistorialPrevio && !hayRecuerdosGuardados) {
-    extra.push("[MEMORIA VERIFICADA: VACÍA. Todavía no hay recuerdos ni charlas previas guardadas con este usuario. PROHIBIDO inventar recuerdos, charlas anteriores, proyectos que \"mencionó antes\" ni decir \"me quedé pensando en lo que me contaste\" o \"como hablamos antes\".]");
+    extra.push("[MEMORIA VERIFICADA: VACÍA. Todavía no hay recuerdos ni charlas previas guardadas con este usuario. PROHIBIDO inventar recuerdos, charlas anteriores, proyectos que \"mencionó antes\" ni decir \"me quedé pensando en lo que me contaste\" o \"como hablamos antes\". PROHIBIDO usar frases vagas como \"me quedé pensando en lo que me contaste\", \"la última vez\" o \"como hablamos antes\": solo podés retomar un tema pasado si nombrás un hecho concreto y real presente en [CONTEXT].]");
   } else {
-    extra.push("[MEMORIA VERIFICADA: Usá ÚNICAMENTE los datos y recuerdos que aparecen explícitamente en este contexto. Si algo no está escrito acá, decí con naturalidad que no lo recordás o que todavía no lo hablaron; jamás inventes recuerdos.]");
+    extra.push("[MEMORIA VERIFICADA: Usá ÚNICAMENTE los datos y recuerdos que aparecen explícitamente en este contexto. Si algo no está escrito acá, decí con naturalidad que no lo recordás o que todavía no lo hablaron; jamás inventes recuerdos. PROHIBIDO usar frases vagas como \"me quedé pensando en lo que me contaste\", \"la última vez\" o \"como hablamos antes\", salvo que nombres un hecho concreto y real presente en [CONTEXT].]");
   }
 
-  // [PRIMER CONTACTO] sin turnos previos y sin nombre guardado: presentarse y preguntar el nombre.
+  // [PRIMER CONTACTO] sin turnos previos: presentarse y preguntar el nombre (aunque el nombre de la cuenta venga de Google).
   const nombreDichoAhora = /\b(me llamo|mi nombre es|llamame|llámame|soy)\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]/i.test(String(mensajeUsuario || ''));
-  if (!hayHistorialPrevio && !memoriaHechos?.nombre) {
+  if (!hayHistorialPrevio) {
     extra.push(nombreDichoAhora
       ? "[PRIMER CONTACTO: Es la primera vez que hablás con esta persona. Presentate brevemente por primera vez (como ME2) y NUNCA actúes como si ya hubieran hablado antes ni digas \"¡Volviste!\" o \"te extrañaba\".]"
-      : "[PRIMER CONTACTO: Es la primera vez que hablás con esta persona. Presentate brevemente por primera vez (como ME2), preguntale cómo se llama (si todavía no te dijo su nombre en este mensaje) y NUNCA actúes como si ya hubieran hablado antes ni digas \"¡Volviste!\" o \"te extrañaba\".]");
+      : "[PRIMER CONTACTO: Es la primera vez que hablás con esta persona. Presentate brevemente por primera vez (como ME2), preguntale cómo se llama (aunque conozcas el nombre de su cuenta de Google, salvo que ya te haya dicho su nombre en este mensaje) y NUNCA actúes como si ya hubieran hablado antes ni digas \"¡Volviste!\" o \"te extrañaba\".]");
   }
 
   // [CONTEXT] herramientas + memoria + funciones de la app
@@ -495,6 +521,12 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     { role: "user", content: guardia.limpiarTextoUsuario(mensajeUsuario) || "…" }
   ];
 
+  // [ESTADO] enlace psicológico según horas reales de interacción (persistidas en disco).
+  const enlace = registrarActividad.obtenerEstadoEnlace(userId !== "anonimo" ? userId : null);
+  const horaLocal = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: contexto.zonaHoraria || process.env.ME2_TZ || "America/Argentina/Buenos_Aires" }).format(new Date())) % 24;
+  const estadoPersonalidad = { etapa: enlace.etapa, dias: enlace.dias, intensidad: enlace.intensidad, hora: horaLocal,
+    porcentajeEnlace: enlace.porcentajeEnlace, horasInteraccion: enlace.horasInteraccion };
+
   // [LLM] respuesta sin filtros
   let respuesta = null;
   let pistaReaccion = null;
@@ -506,7 +538,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_running", bridgeJobId: bridgeResultado.jobId || null };
   } else {
     try {
-      const r = await dolphinClient.chat(mensajes);
+      const r = await dolphinClient.chat(mensajes, { estado: estadoPersonalidad });
       debugLLM = { ...debugLLM, ...r, respuesta: undefined };
       respuesta = r.respuesta;
       if (respuesta) ({ texto: respuesta, emoji: pistaReaccion } = reacciones.parsearPista(respuesta));
@@ -544,7 +576,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
         content: `Tu respuesta anterior no cumple con lo que pasó en este turno. Reescribila: ${antes.join("; ")}.`
       };
       try {
-        const r2 = await dolphinClient.chat([...mensajes, { role: "assistant", content: respuesta }, estricta]);
+        const r2 = await dolphinClient.chat([...mensajes, { role: "assistant", content: respuesta }, estricta], { estado: estadoPersonalidad });
         const otra = r2?.respuesta ? textoPlano(reaccionAudiovisual.parsearGesto(reacciones.parsearPista(r2.respuesta).texto).texto) : null;
         if (otra && problemas(otra).length < antes.length) respuesta = otra;
       } catch (error) {
@@ -568,7 +600,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const media = formato.gif;
 
   // [MEMORY] write-back de la respuesta del LLM
-  if ((respuesta || media) && persistirEnServidor && userId !== "anonimo") {
+  if ((respuesta || media) && (persistirEnServidor || espejoDisco) && userId !== "anonimo") {
     historialConversacion.registrarMensaje(userId, respuesta || `[GIF: ${(media.tags || []).join(", ")}]`, "asistente");
   }
 
