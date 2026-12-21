@@ -22,6 +22,23 @@ BRIDGE_DST="$BRIDGE_DIR/server.py"
 TOKEN_DIR="$TARGET_HOME/.config/me2-bridge"
 TOKEN_FILE="$TOKEN_DIR/token"
 OPENCODE_BIN_DIR="$TARGET_HOME/.opencode/bin"
+ANDROID_SDK_DIR="$TARGET_HOME/Android/Sdk"
+
+# JDK 17 (el que usan los proyectos Android de Emanuel). Se detecta dinámicamente;
+# si todavía no está instalado, se deja la ruta estándar para cuando se instale.
+detect_java17_home() {
+  local d
+  for d in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk-*; do
+    if [[ -x "$d/bin/java" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done
+  echo /usr/lib/jvm/java-17-openjdk-amd64
+}
+JAVA17_HOME="$(detect_java17_home)"
+# Las rutas del SDK se agregan siempre: si ~/Android/Sdk todavía no existe, simplemente no se usan.
+BRIDGE_PATH="${OPENCODE_BIN_DIR}:${ANDROID_SDK_DIR}/platform-tools:${ANDROID_SDK_DIR}/cmdline-tools/latest/bin:${JAVA17_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 if [[ ! -f "$BRIDGE_SRC" ]]; then
   echo "No se encontró $BRIDGE_SRC" >&2
@@ -59,6 +76,7 @@ echo "==> Usuario: $TARGET_USER ($TARGET_HOME)"
 echo "==> Repo:    $REPO_DIR"
 echo "==> Node:    $NODE_BIN"
 echo "==> Python3: $PYTHON_BIN"
+echo "==> Android: SDK ${ANDROID_SDK_DIR} | JAVA_HOME ${JAVA17_HOME}"
 
 install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_USER" "$BRIDGE_DIR"
 install -m 0755 -o "$TARGET_USER" -g "$TARGET_USER" "$BRIDGE_SRC" "$BRIDGE_DST"
@@ -123,7 +141,10 @@ User=${TARGET_USER}
 Group=${TARGET_USER}
 WorkingDirectory=${BRIDGE_DIR}
 Environment=HOME=${TARGET_HOME}
-Environment=PATH=${OPENCODE_BIN_DIR}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=${BRIDGE_PATH}
+Environment=ANDROID_HOME=${ANDROID_SDK_DIR}
+Environment=ANDROID_SDK_ROOT=${ANDROID_SDK_DIR}
+Environment=JAVA_HOME=${JAVA17_HOME}
 Environment=ME2_REPOS_DIR=${TARGET_HOME}/proyectos
 Environment=ME2_BRIDGE_HOST=0.0.0.0
 Environment=ME2_BRIDGE_PORT=8787

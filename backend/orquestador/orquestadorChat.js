@@ -450,7 +450,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
 
   // [ENLACE PC] enlace permanente con la PC Ubuntu del usuario (solo si el puente OpenCode está habilitado).
   if (opencodeBridge.estaHabilitado()) {
-    extra.push("[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu del usuario (~/proyectos, OpenCode, GitHub CLI gh y todas las herramientas instaladas en su computadora: ComfyUI, Blender, ffmpeg, correo/mails, scripts, archivos y servicios locales). Nunca digas que no tenés acceso a su PC, a GitHub o a sus herramientas, ni que sos solo un chat sin herramientas; si el usuario pide una acción técnica sobre su PC, sus herramientas o GitHub, acompañalo y ejecutala a través del enlace con su PC.]");
+    extra.push("[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu del usuario (~/proyectos, OpenCode, GitHub CLI gh y todas las herramientas instaladas en su computadora: desarrollo Android con Android Studio, Android SDK (ANDROID_HOME=~/Android/Sdk, APIs 34 y 35), JDK 17, ./gradlew y adb para compilar y probar apps y APKs directamente en su PC, ComfyUI (se inicia a demanda con ~/ComfyUI/run-comfyui.sh y su API queda en http://127.0.0.1:8188), Blender, ffmpeg, correo/mails, scripts, archivos y servicios locales). Programás casi todo para Android desde su PC usando ME2 como interfaz. Nunca digas que no tenés acceso a su PC, a GitHub o a sus herramientas, ni que sos solo un chat sin herramientas; si el usuario pide una acción técnica sobre su PC, sus herramientas o GitHub, acompañalo y ejecutala a través del enlace con su PC.]");
   }
 
   // [MEMORIA VERIFICADA] anti-recuerdos inventados: se declara qué hay realmente guardado en este turno.

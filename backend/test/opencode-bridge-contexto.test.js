@@ -32,6 +32,35 @@ test("lenguaje natural sobre GitHub, PC, herramientas y código dispara el puent
   assert.equal(det("¿qué repos tengo en github?")?.tipo, "listar_repos");
 });
 
+test("desarrollo Android en lenguaje natural dispara el puente sin /dev", () => {
+  for (const m of [
+    "compilá el apk de debug con gradlew",
+    "abrí android studio y revisá el proyecto",
+    "corré ./gradlew assembleDebug",
+    "fijate qué dispositivos detecta adb",
+    "instalá el apk en el celular con adb",
+    "revisá el build.gradle.kts",
+    "agregá una pantalla en kotlin",
+    "abrí el emulador de android",
+    "¿qué versión del sdk de android está instalada?",
+    "actualizá el AndroidManifest",
+    "actualizá las dependencias de gradle"
+  ]) {
+    const r = det(m);
+    assert.ok(r && r.tipo === "ejecutar", "debería ir al puente: " + m + " -> " + JSON.stringify(r));
+  }
+});
+
+test("la charla personal sobre Android sigue en el chat normal de ME2", () => {
+  for (const m of [
+    "me encanta android studio",
+    "mi esposa tiene un celular android",
+    "¿qué opinás de kotlin?"
+  ]) {
+    assert.equal(det(m), null, "no debería ir al puente: " + m);
+  }
+});
+
 test("la charla personal sigue en el chat normal de ME2", () => {
   for (const m of [
     "hola, cómo andás?",
@@ -78,6 +107,13 @@ test("el prompt enviado a OpenCode aclara que corre en la PC con gh y todas las 
     assert.match(recibido.message, /L0B091/);
     assert.match(recibido.message, /ComfyUI/);
     assert.match(recibido.message, /Blender/);
+    assert.match(recibido.message, /Android Studio/);
+    assert.match(recibido.message, /ANDROID_HOME=~\/Android\/Sdk/);
+    assert.match(recibido.message, /JDK 17/);
+    assert.match(recibido.message, /\.\/gradlew assembleDebug/);
+    assert.match(recibido.message, /adb/);
+    assert.match(recibido.message, /~\/ComfyUI\/run-comfyui\.sh/);
+    assert.match(recibido.message, /127\.0\.0\.1:8188/);
     assert.match(recibido.message, /Pedido del usuario:\n¿podés acceder a mi GitHub\? fijate mis commits/);
   } finally {
     if (prev.U === undefined) delete process.env.ME2_BRIDGE_URL; else process.env.ME2_BRIDGE_URL = prev.U;
@@ -103,7 +139,11 @@ test("contexto: enlace permanente con la PC, memoria verificada y primer contact
     const primero = await orquestadorChat("hola", { userId: "anonimo", ...local([]) });
     const c1 = primero.debug.contexto;
     assert.match(c1, /\[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu/);
-    assert.match(c1, /ComfyUI, Blender/);
+    assert.match(c1, /ComfyUI .*Blender/);
+    assert.match(c1, /Android Studio/);
+    assert.match(c1, /ANDROID_HOME=~\/Android\/Sdk, APIs 34 y 35/);
+    assert.match(c1, /JDK 17/);
+    assert.match(c1, /~\/ComfyUI\/run-comfyui\.sh/);
     assert.match(c1, /\[MEMORIA VERIFICADA: VACÍA\./);
     assert.match(c1, /\[PRIMER CONTACTO: Es la primera vez/);
     assert.match(c1, /preguntale cómo se llama/);
