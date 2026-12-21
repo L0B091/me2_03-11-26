@@ -5,12 +5,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.lifecycle.lifecycleScope
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import java.io.FileOutputStream
 import java.io.File
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -565,6 +568,26 @@ class MainActivity : AppCompatActivity() {
         }
         binding.chatRecyclerView.adapter = chatAdapter
         binding.sendButton.setOnClickListener { sendMessage() }
+        // Tecla "enviar" del teclado: mismo flujo que el botón (envía y oculta el teclado).
+        binding.messageInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendMessage()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    /**
+     * Oculta el teclado al enviar un mensaje. Solo quita el foco del campo (sin deshabilitarlo):
+     * al tocarlo de nuevo recupera el foco y el teclado se vuelve a abrir normalmente.
+     */
+    private fun hideKeyboardAfterSend() {
+        val input = binding.messageInput
+        input.clearFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
     private fun setupBitacora(session: UserSession) {
@@ -742,6 +765,7 @@ class MainActivity : AppCompatActivity() {
         if (!binding.messageInput.isEnabled) return
         val content = binding.messageInput.text?.toString()?.trim().orEmpty()
         if (content.isEmpty()) return
+        hideKeyboardAfterSend()
         if (devModeActive()) {
             sendDevMessage(content)
             return
