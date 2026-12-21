@@ -131,12 +131,21 @@ export function limpiarEstadoTests() {
 
 const RE_CMD_REPOS = /^\/repos(?:\s|$)/i;
 const RE_CMD_ESTADO = /^\/(estado|status|trabajo)(?:\s+([A-Za-z0-9_-]{6,64}))?\s*$/i;
-const RE_CMD_DEV = /^\/(dev|code|opencode|pc)\s+([\s\S]+)$/i;
+const RE_CMD_DEV = /^\/(dev|code|opencode|pc|github|gh)\s+([\s\S]+)$/i;
+const RE_CMD_GITHUB = /^\/(github|gh)\s*$/i;
 
 const RE_PREGUNTA_REPOS = /\b(qu[eé]\s+repos|mis\s+repos|lista(?:me)?\s+(?:los\s+)?repos|repositorios?\s+(?:en\s+(?:mi\s+)?pc|locales|en\s+proyectos))\b/i;
 const RE_PREGUNTA_ESTADO_JOB = /\b(c[oó]mo\s+va\s+(?:el\s+trabajo|la\s+tarea|el\s+job|opencode)|estado\s+del\s+(?:trabajo|job)|termin[oó]\s+(?:el\s+trabajo|la\s+tarea|opencode))\b/i;
 const RE_ACCION_DEV = /\b(revis[aá]|edit[aá]|arregl[aá]|fix(?:e[aá])?|agreg[aá]|cre[aá]|compil[aá]|build|tests?|git\s+(?:status|pull|push|diff|log|commit|branch)|commit|push|pull|refactor(?:iz[aá])?|debug(?:ge[aá])?|corr[eé]|ejecut[aá]|analiz[aá]|inspeccion[aá]|implement[aá]|modific[aá]|busc[aá]\s+en\s+el\s+c[oó]digo|abr[ií]\s+el\s+repo)\b/i;
 const RE_OBJETO_PC = /\b(en\s+mi\s+pc|con\s+opencode|en\s+~\/proyectos|en\s+proyectos|git\s+(?:status|pull|push|diff|commit)|corr[eé]\s+los\s+tests|hac[eé]\s+un\s+commit|repo(?:sitorio)?)\b/i;
+
+// Lenguaje natural sin /dev: GitHub, la PC y tareas de programación.
+const RE_GITHUB = /\b(github|gh\s+(?:repo|pr|issue|run|auth|api|release|workflow|browse)|pull\s+requests?|prs?)\b/i;
+const RE_PC_TECNICO = /\b(mi\s+pc|la\s+pc|tu\s+pc|mi\s+compu(?:tadora)?|la\s+compu(?:tadora)?|ubuntu|systemd|ollama|tailscale|opencode|terminal|~\/proyectos|disco|espacio\s+en\s+disco|computadora|ordenador|escritorio|descargas|documentos|comfyui|comfy|blender|ffmpeg|gmail|mails?|correos?|servicios?\s+(?:de\s+la\s+pc|del\s+sistema|systemd))\b/i;
+const RE_CODIGO = /\b(c[oó]digo|program(?:ar|aci[oó]n|á)|scripts?|compil(?:ar|á|alo)|tests?|bugs?|debug|refactor\w*|backend|frontend|apk|gradle|npm|node|python|kotlin|programa|instalar|render|3d|commits?|branch(?:es)?|ramas?|push|pull|carpetas?|archivos?|comandos?|servidor|repo(?:sitorio)?s?)\b/i;
+const RE_PEDIDO_TECNICO = /(\?|¿|(?<![\p{L}\p{N}_])(revis[\wáéíóúñü]*|edit[\wáéíóúñü]*|arregl[\wáéíóúñü]*|fix[\wáéíóúñü]*|agreg[\wáéíóúñü]*|cre[aá][\wáéíóúñü]*|compil[\wáéíóúñü]*|corr[eé][\wáéíóúñü]*|ejecut[\wáéíóúñü]*|analiz[\wáéíóúñü]*|inspeccion[\wáéíóúñü]*|implement[\wáéíóúñü]*|modific[\wáéíóúñü]*|mostr[aá][\wáéíóúñü]*|mostrame|list[aá][\wáéíóúñü]*|listame|decime|dec[ií]|fijate|mir[aá]|abr[ií]|busc[\wáéíóúñü]*|hac[eé][\wáéíóúñü]*|pod[eé]s|puedes|qu[eé]|cu[aá]les?|cu[aá]ntos?|c[oó]mo|hay|ten[eé]s|tengo|acced[eé][\wáéíóúñü]*|conect[\wáéíóúñü]*|enlaz[\wáéíóúñü]*|estado|gener[aá][\wáéíóúñü]*|convert[\wáéíóúñü]*|renderiz[\wáéíóúñü]*|abr[ií]me|mand[aá][\wáéíóúñü]*|reinici[\wáéíóúñü]*|instal[\wáéíóúñü]*|borr[\wáéíóúñü]*|actualiz[\wáéíóúñü]*|sub[ií]|baj[aá])(?![\p{L}\p{N}_]))/iu;
+// Charla personal que menciona tecnología de pasada: se queda en la conversación normal.
+const RE_CHARLA_PERSONAL = /\b(me\s+(?:gusta|gustan|encanta|encantan|aburre|aburren|cansa|frustra)|odio|amo|extraño|estoy\s+(?:cansad[oa]|triste|content[oa]|feliz|estresad[oa])|qu[eé]\s+opin[aá]s|opin[aá]s|mi\s+(?:novia|esposa|mujer|familia|hijo|hija|mam[aá]|pap[aá])|soñ[eé]|dorm[ií]|pel[ií]cula|m[uú]sica)\b/i;
 
 function extraerRepoExplicito(texto, nombresRepos = []) {
   const mBracket = texto.match(/^\[([A-Za-z0-9][A-Za-z0-9._-]{0,99})\]\s+([\s\S]+)$/);
@@ -161,7 +170,7 @@ export function detectarSolicitudCodigo(mensaje, { repos = [], tieneJobReciente 
   if (!texto) return null;
   const nombresRepos = repos.map(r => (typeof r === "string" ? r : r?.name)).filter(Boolean);
 
-  if (RE_CMD_REPOS.test(texto) || RE_PREGUNTA_REPOS.test(texto)) {
+  if (RE_CMD_REPOS.test(texto) || RE_CMD_GITHUB.test(texto) || RE_PREGUNTA_REPOS.test(texto)) {
     return { tipo: "listar_repos" };
   }
 
@@ -181,16 +190,41 @@ export function detectarSolicitudCodigo(mensaje, { repos = [], tieneJobReciente 
   }
 
   const { repo } = extraerRepoExplicito(texto, nombresRepos);
-  if (repo && RE_ACCION_DEV.test(texto)) {
+  const personal = RE_CHARLA_PERSONAL.test(texto);
+  if (repo && (RE_ACCION_DEV.test(texto) || RE_PEDIDO_TECNICO.test(texto)) && !personal) {
     return { tipo: "ejecutar", repo, prompt: texto };
   }
   if (RE_OBJETO_PC.test(texto) && RE_ACCION_DEV.test(texto)) {
     return { tipo: "ejecutar", repo, prompt: texto };
   }
 
+  // GitHub en lenguaje natural: pedido técnico sobre su cuenta (gh autenticado como L0B091).
+  if (RE_GITHUB.test(texto) && !personal) {
+    const listaRepos = /\b(repos?|repositorios?)\b/i.test(texto) && /\b(qu[eé]|cu[aá]les|lista\w*|mostr\w*|mis|tengo|hay)\b/i.test(texto)
+      && !/\b(commits?|push|pull|branch(?:es)?|ramas?|prs?|issues?|crear|creá|borrar|borrá|clonar|cloná)\b/i.test(texto);
+    if (listaRepos) return { tipo: "listar_repos" };
+    return { tipo: "ejecutar", repo, prompt: texto };
+  }
+
+  // PC / programación: solo si hay un pedido o pregunta técnica.
+  if ((RE_PC_TECNICO.test(texto) || RE_CODIGO.test(texto)) && RE_PEDIDO_TECNICO.test(texto) && !personal) {
+    if (/\bprogramar\s+(un|una|el|la)\s+(viaje|salida|cita|encuentro|vacaciones|cumple)/i.test(texto)) return null;
+    return { tipo: "ejecutar", repo, prompt: texto };
+  }
+
   return null;
 }
 
+export const ENCUADRE_OPENCODE = [
+  "Trabajás directamente en la PC Ubuntu del usuario (dentro de ~/proyectos y del resto de su computadora).",
+  "Tenés acceso real a la terminal, al sistema de archivos y a TODAS las herramientas instaladas en su PC: programación, repos y GitHub CLI (`gh`, autenticado como L0B091), ComfyUI, Blender, ffmpeg, correo/mails y scripts, y los servicios locales (Ollama, systemd, Tailscale).",
+  "No digas que no tenés acceso a la PC, a GitHub ni a sus herramientas: revisá, consultá o ejecutá lo que haga falta y respondé con lo que encontraste o hiciste, en español rioplatense y de forma breve."
+].join(" ");
+
+function encuadrarPrompt(prompt, repo) {
+  const donde = repo ? " Repo de trabajo: " + repo + "." : " Si no se indica un repo, trabajá desde ~/proyectos.";
+  return ENCUADRE_OPENCODE + donde + "\n\nPedido del usuario:\n" + String(prompt || "").trim();
+}
 function recortar(texto, max = MAX_REPLY_CONTEXT_CHARS) {
   const s = String(texto || "").trim();
   if (s.length <= max) return s;
@@ -297,7 +331,7 @@ export async function ejecutarEnBridge(solicitud, { userId = "anonimo", waitMs, 
   // tipo === ejecutar
   const repo = solicitud.repo || null;
   const sessionKey = repo || "_root";
-  const body = { message: solicitud.prompt };
+  const body = { message: encuadrarPrompt(solicitud.prompt, repo) };
   if (repo) body.repo = repo;
   if (st.sessionsByRepo[sessionKey]) body.session_id = st.sessionsByRepo[sessionKey];
 

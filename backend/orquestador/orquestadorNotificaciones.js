@@ -138,7 +138,15 @@ export async function generarIniciativaLLM(iniciativa, memoriaLocal = {}, userId
       ...(iniciativa.contexto?.enlace ? [`Enlace: ${iniciativa.contexto.enlace}`] : [])
     ].join("\n")
   };
-  const r = await dolphinClient.chat([contexto, ...contextoLLM.historialAMensajes(historial, Number(process.env.ME2_INITIATIVE_HISTORY || 4)), solicitudIniciativa], { maxTokens: 160 });
+  // [MEMORIA VERIFICADA] / [PRIMER CONTACTO]: la iniciativa tampoco debe inventar charlas previas.
+  const hayHistorialIni = Array.isArray(historial) && historial.some(m => String(m?.mensaje ?? m?.text ?? '').trim());
+  const memIni = { ...memoria, hechos: [...(memoria.hechos || []), ...extras] };
+  const hayRecuerdosIni = Boolean(memIni.nombre) || [memIni.hechos, memIni.gustos, memIni.disgustos].some(a => Array.isArray(a) && a.some(x => String(x || '').trim()));
+  const reglasIni = [(!hayHistorialIni && !hayRecuerdosIni) ? "[MEMORIA VERIFICADA: VACÍA. Todavía no hay recuerdos ni charlas previas guardadas con este usuario. PROHIBIDO inventar recuerdos, charlas anteriores ni decir \"me quedé pensando en lo que me contaste\" o \"como hablamos antes\".]" : "[MEMORIA VERIFICADA: Usá ÚNICAMENTE los datos y recuerdos que aparecen explícitamente en este contexto. Si algo no está escrito acá, no lo menciones como recuerdo; jamás inventes recuerdos.]"];
+  if (!hayHistorialIni && !memIni.nombre) reglasIni.push("[PRIMER CONTACTO: Todavía no hubo ninguna charla con esta persona. Si escribís, presentate como si fuera la primera vez y NUNCA digas \"¡Volviste!\", \"te extrañaba\" ni actúes como si ya hubieran hablado antes.]");
+  const solicitudIniFinal = { ...solicitudIniciativa, content: solicitudIniciativa.content + '\n' + reglasIni.join('\n') };
+  const r = await dolphinClient.chat([contexto, ...contextoLLM.historialAMensajes(historial, Number(process.env.ME2_INITIATIVE_HISTORY || 4)), solicitudIniFinal], { maxTokens: 160 });
+
   return { ...r, contexto: contexto.content };
 }
 

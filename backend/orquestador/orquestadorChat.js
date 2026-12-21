@@ -448,6 +448,29 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     }
   }
 
+  // [ENLACE PC] enlace permanente con la PC Ubuntu del usuario (solo si el puente OpenCode está habilitado).
+  if (opencodeBridge.estaHabilitado()) {
+    extra.push("[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu del usuario (~/proyectos, OpenCode, GitHub CLI gh y todas las herramientas instaladas en su computadora: ComfyUI, Blender, ffmpeg, correo/mails, scripts, archivos y servicios locales). Nunca digas que no tenés acceso a su PC, a GitHub o a sus herramientas, ni que sos solo un chat sin herramientas; si el usuario pide una acción técnica sobre su PC, sus herramientas o GitHub, acompañalo y ejecutala a través del enlace con su PC.]");
+  }
+
+  // [MEMORIA VERIFICADA] anti-recuerdos inventados: se declara qué hay realmente guardado en este turno.
+  const hayHistorialPrevio = Array.isArray(historialPrevio) && historialPrevio.some(m => String(m?.mensaje ?? m?.text ?? '').trim());
+  const hayRecuerdosGuardados = Boolean(memoriaHechos?.nombre) || [memoriaHechos?.hechos, memoriaHechos?.gustos, memoriaHechos?.disgustos]
+    .some(a => Array.isArray(a) && a.some(x => String(x || '').trim()));
+  if (!hayHistorialPrevio && !hayRecuerdosGuardados) {
+    extra.push("[MEMORIA VERIFICADA: VACÍA. Todavía no hay recuerdos ni charlas previas guardadas con este usuario. PROHIBIDO inventar recuerdos, charlas anteriores, proyectos que \"mencionó antes\" ni decir \"me quedé pensando en lo que me contaste\" o \"como hablamos antes\".]");
+  } else {
+    extra.push("[MEMORIA VERIFICADA: Usá ÚNICAMENTE los datos y recuerdos que aparecen explícitamente en este contexto. Si algo no está escrito acá, decí con naturalidad que no lo recordás o que todavía no lo hablaron; jamás inventes recuerdos.]");
+  }
+
+  // [PRIMER CONTACTO] sin turnos previos y sin nombre guardado: presentarse y preguntar el nombre.
+  const nombreDichoAhora = /\b(me llamo|mi nombre es|llamame|llámame|soy)\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]/i.test(String(mensajeUsuario || ''));
+  if (!hayHistorialPrevio && !memoriaHechos?.nombre) {
+    extra.push(nombreDichoAhora
+      ? "[PRIMER CONTACTO: Es la primera vez que hablás con esta persona. Presentate brevemente por primera vez (como ME2) y NUNCA actúes como si ya hubieran hablado antes ni digas \"¡Volviste!\" o \"te extrañaba\".]"
+      : "[PRIMER CONTACTO: Es la primera vez que hablás con esta persona. Presentate brevemente por primera vez (como ME2), preguntale cómo se llama (si todavía no te dijo su nombre en este mensaje) y NUNCA actúes como si ya hubieran hablado antes ni digas \"¡Volviste!\" o \"te extrañaba\".]");
+  }
+
   // [CONTEXT] herramientas + memoria + funciones de la app
   const herramientas = await contextoLLM.obtenerHerramientas(userId, {
     lat: contexto.lat, lon: contexto.lon, ciudad: contexto.ciudad, zonaHoraria: contexto.zonaHoraria, memoria: memoriaHechos,
