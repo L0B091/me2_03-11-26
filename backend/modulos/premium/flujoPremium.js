@@ -23,6 +23,11 @@ const INTENCION = /\b(quiero|quisiera|activ|us(a|á|ar)|abr(i|í|ir)|habilit|pas
 const SI = /^\s*(s[ií]+|dale|ok(ey)?|bueno|de una|obvio|me suscribo|suscrib\w*|vamos|claro|acepto)(?=[\s,.!¡]|$)/i;
 const NO = /^\s*(no+\b|nah|paso|ahora no|despu[eé]s|otro d[ií]a|m[aá]s adelante|no gracias|no quiero)/i;
 const CONFIRMA_18 = /(soy mayor( de edad| de 18)?|tengo (1[89]|[2-9]\d) a[nñ]os|\bconfirmo\b|\+ ?18|18 ?\+|mayor de 18)/i;
+// Pedido explícito de renovar la membresía ("renovar", "quiero renovar", "renovar premium/suscripción/membresía"…).
+const RENOVAR = /\brenov(ar|á|alo|arla|ame|aci[oó]n)\b/i;
+export function esPedidoRenovar(mensaje = "") {
+  return RENOVAR.test(String(mensaje)) && !/^\s*(no\b|no quiero|no voy a|todav[ií]a no|despu[eé]s)/i.test(String(mensaje));
+}
 
 function base(userId) {
   return { userId, estado: null, feature: null, desde: null, link: null, keywordPendiente: null, historial: [] };
@@ -92,6 +97,57 @@ export async function procesar(userId, mensaje, { premium, generarLink, ahora = 
   const premiumActivo = Boolean(premium?.premiumActivo ?? premiumManager.obtenerEstado(userId).premiumActivo);
 
   if (premiumActivo) {
+    if (esPedidoRenovar(mensaje) && !f.keywordPendiente) return generarLinkRenovacion(userId, f, generarLink, ahora, true);
+    const r = await procesarActivo(userId, mensaje, f, ahora);
+    return conAvisoRenovacion(userId, r, ahora);
+  }
+  if (esPedidoRenovar(mensaje) && f.estado !== "edad_rechazada") {
+    // Renovación con Premium vencido (o usuario que ya tuvo Premium): link directo si la edad está verificada (18+).
+    const ev = verificacionEdad.evaluar(userId, ahora);
+    if (ev.estado === "mayor") return generarLinkRenovacion(userId, f, generarLink, ahora, false);
+    if (ev.estado === "menor") return { estado: "edad_rechazada", link: null, evento: "edad_menor", lineas: lineasEdad(ev) };
+    guardar(userId, "edad_pendiente", { feature: "Premium" }, ahora);
+    return { estado: "edad_pendiente", link: null, evento: "edad_sin_dato", lineas: lineasEdad(ev) };
+  }
+
+  return procesarLibre(userId, mensaje, f, ahora, generarLink);
+}
+
+async function generarLinkRenovacion(userId, f, generarLink, ahora, activo) {
+  let link = null;
+  try { link = await generarLink(userId, "Renovación Premium"); } catch (error) { link = { error: error.message }; }
+  const precio = premiumManager.obtenerPrecioPremium();
+  if (!link?.url) {
+    return { estado: f.estado, link: null, evento: "link_no_disponible", lineas: ["Premium: el usuario pidió renovar, pero no se pudo generar el link de Mercado Pago en este momento (servicio no disponible)."] };
+  }
+  guardar(userId, "pago_pendiente", { link: { url: link.url, preferenceId: link.preferenceId, mock: Boolean(link.mock) }, renovacion: ahora }, ahora);
+  const estado = premiumManager.obtenerEstado(userId);
+  const hasta = estado.premiumHasta && estado.premiumHasta !== "beta-debug" ? estado.premiumHasta : null;
+  return {
+    estado: "pago_pendiente", link, evento: "link_renovacion",
+    lineas: [
+      activo
+        ? "Premium: el usuario pidió RENOVAR su membresía Premium" + (hasta ? " (vence el " + new Date(hasta).toLocaleString("es-AR", { timeZone: process.env.ME2_TZ || "America/Argentina/Buenos_Aires", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + ")" : "") + "; los 30 días nuevos se suman a los que le quedan."
+        : "Premium: el usuario pidió RENOVAR su membresía Premium.",
+      "Link de pago de Mercado Pago para renovar Premium (ARS " + precio + " por 30 días)" + (link.mock ? " (modo simulado de prueba)" : "") + ": " + link.url,
+      "Premium se extiende automáticamente cuando Mercado Pago confirma el pago. No se renueva solo."
+    ]
+  };
+}
+
+// Aviso de renovación (Premium real por vencer, máx. una vez cada 24 h). Se registra como mostrado en este turno.
+function conAvisoRenovacion(userId, r, ahora) {
+  try {
+    const aviso = premiumManager.obtenerAvisoRenovacion(userId, { ahora, registrar: true });
+    if (aviso.pendiente) return { ...r, avisoRenovacion: aviso, lineas: [...r.lineas, premiumManager.lineaAvisoRenovacion(aviso)] };
+  } catch (error) {
+    console.error("Error en aviso de renovación:", error.message);
+  }
+  return r;
+}
+
+async function procesarActivo(userId, mensaje, f, ahora) {
+  {
     if (f.keywordPendiente) {
       const kw = f.keywordPendiente;
       guardar(userId, "activado", { keywordPendiente: null, keywordEntregada: ahora }, ahora);
@@ -110,7 +166,9 @@ export async function procesar(userId, mensaje, { premium, generarLink, ahora = 
     }
     return { lineas: [], estado: f.estado, link: null, evento: null };
   }
+}
 
+async function procesarLibre(userId, mensaje, f, ahora, generarLink) {
   const intento = detectarIntento(mensaje);
   const vigente = f.estado && ahora - (f.desde || 0) < VIGENCIA_OFERTA_MS;
 
@@ -173,4 +231,4 @@ export function alActivarPremium(userId, keyword) {
   return guardar(userId, "activado", { keywordPendiente: keyword || obtener(userId).keywordPendiente || null, link: null });
 }
 
-export default { obtener, detectarIntento, procesar, alActivarPremium };
+export default { obtener, detectarIntento, procesar, alActivarPremium, esPedidoRenovar };

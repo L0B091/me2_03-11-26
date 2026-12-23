@@ -58,7 +58,7 @@ function firma(fuente, referencia) {
 
 // Fuentes construidas por el servidor con datos del usuario → clave de prioridad.
 const CLAVE_FUENTE = Object.freeze({
-  recuerdo_relevante: "RECUERDO", clima: "CLIMA", sueno: "SUENO", salida_pareja: "SALIDA_PAREJA",
+  recuerdo_relevante: "RECUERDO", clima: "CLIMA", renovacion_premium: "EVENTO", sueno: "SUENO", salida_pareja: "SALIDA_PAREJA",
   juego_pasatiempo: "JUEGO_PASATIEMPO", pelicula_juntos: "PELICULA_JUNTOS", planear_salida: "PLANEAR_SALIDA"
 });
 

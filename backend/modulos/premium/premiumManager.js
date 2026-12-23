@@ -52,7 +52,8 @@ function guardarRegistro(userId, data) {
   storage.writeUserData(NAMESPACE, userId, {
     userId,
     premiumHasta: data.premiumHasta || null,
-    historial: Array.isArray(data.historial) ? data.historial.slice(-50) : []
+    historial: Array.isArray(data.historial) ? data.historial.slice(-50) : [],
+    ...(data.lastRenewalReminderAt ? { lastRenewalReminderAt: data.lastRenewalReminderAt } : {})
   });
 }
 
@@ -160,6 +161,7 @@ function activarPremium(userId, paymentId, detail = {}) {
   const inicio = Math.max(Number.isFinite(aprobado) ? Math.min(aprobado, ahora) : ahora, Number.isFinite(vigente) && vigente > ahora ? vigente : 0);
   const premiumHasta = new Date(inicio + PREMIUM_DIAS * 24 * 60 * 60 * 1000).toISOString();
   registro.premiumHasta = premiumHasta;
+  registro.lastRenewalReminderAt = null; // nueva vigencia: el aviso de renovación vuelve a cero
   registro.historial = [
     ...(registro.historial || []),
     {
@@ -184,6 +186,63 @@ function activarPremium(userId, paymentId, detail = {}) {
   };
 }
 
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+const ZONA_RENOVACION = () => process.env.ME2_TZ || "America/Argentina/Buenos_Aires";
+
+function numeroEnv(nombre, porDefecto) {
+  const n = Number(process.env[nombre]);
+  return Number.isFinite(n) && n > 0 ? n : porDefecto;
+}
+export function diasAvisoRenovacion() { return numeroEnv("PREMIUM_RENEWAL_REMINDER_DAYS", 3); }
+export function cooldownAvisoRenovacionMs() { return numeroEnv("PREMIUM_RENEWAL_COOLDOWN_MS", DIA_MS); }
+
+function formatearVencimiento(ms) {
+  return new Intl.DateTimeFormat("es-AR", {
+    timeZone: ZONA_RENOVACION(), weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).format(new Date(ms)).replace(",", "");
+}
+
+/**
+ * Recordatorio de renovación: Premium REAL activo (no beta) que vence dentro de PREMIUM_RENEWAL_REMINDER_DAYS (3)
+ * y sin aviso en las últimas PREMIUM_RENEWAL_COOLDOWN_MS (24 h).
+ * Con registrar: true marca lastRenewalReminderAt en el registro Premium del usuario.
+ */
+export function obtenerAvisoRenovacion(userId, { ahora = Date.now(), registrar = false } = {}) {
+  const precioArs = obtenerPrecioPremium();
+  if (!userId || userId === "anonimo") return { pendiente: false, motivo: "sin_usuario", precioArs };
+  const registro = obtenerRegistro(userId);
+  const hastaMs = registro.premiumHasta ? Date.parse(registro.premiumHasta) : NaN;
+  if (!Number.isFinite(hastaMs)) return { pendiente: false, motivo: "sin_premium", precioArs };
+  if (hastaMs <= ahora) return { pendiente: false, motivo: "vencido", precioArs };
+  const restanteMs = hastaMs - ahora;
+  const base = {
+    diasRestantes: Math.ceil(restanteMs / DIA_MS),
+    horasRestantes: Math.ceil(restanteMs / (60 * 60 * 1000)),
+    venceEl: formatearVencimiento(hastaMs),
+    premiumHasta: new Date(hastaMs).toISOString(),
+    precioArs
+  };
+  if (restanteMs > diasAvisoRenovacion() * DIA_MS) return { pendiente: false, motivo: "fuera_de_ventana", ...base };
+  const ultimo = registro.lastRenewalReminderAt ? Date.parse(registro.lastRenewalReminderAt) : NaN;
+  if (Number.isFinite(ultimo) && ahora - ultimo < cooldownAvisoRenovacionMs() && ahora >= ultimo) {
+    return { pendiente: false, motivo: "cooldown", ...base };
+  }
+  if (registrar) {
+    registro.lastRenewalReminderAt = new Date(ahora).toISOString();
+    guardarRegistro(userId, registro);
+  }
+  return { pendiente: true, ...base };
+}
+
+/** Línea factual para el LLM (chat o iniciativa) con el aviso de renovación. */
+export function lineaAvisoRenovacion(aviso) {
+  const cuando = aviso.horasRestantes < 24
+    ? "en " + aviso.horasRestantes + (aviso.horasRestantes === 1 ? " hora" : " horas")
+    : "en " + aviso.diasRestantes + (aviso.diasRestantes === 1 ? " día" : " días");
+  return "Recordatorio de renovación: la membresía Premium del usuario vence " + cuando + " (" + aviso.venceEl + ", hora de Argentina) — recordale brevemente y con naturalidad que puede renovar el pago (ARS " + aviso.precioArs + " por " + PREMIUM_DIAS + " días por Mercado Pago; si quiere, que escriba \"renovar\" y le pasás el link) cuando quiera. Premium no se renueva solo. No insistir más de una vez por día.";
+}
+
 export default {
   PLAN,
   ALCANCE_PREMIUM,
@@ -200,5 +259,7 @@ export default {
   montoEsperado,
   activarPremium,
   sincronizarPlanUsuario,
-  obtenerPrecioPremium
+  obtenerPrecioPremium,
+  obtenerAvisoRenovacion,
+  lineaAvisoRenovacion
 };

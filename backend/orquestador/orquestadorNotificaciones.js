@@ -17,6 +17,7 @@ import calendarioApi from "../api/calendario.js";
 import obtenerClima from "../api/clima.js";
 import tendenciasApi from "../api/tendencias.js";
 import crypto from "node:crypto";
+import premiumManager from "../modulos/premium/premiumManager.js";
 import HttpError from "../utils/httpError.js";
 
 function objeto(value, nombre) {
@@ -472,6 +473,23 @@ export async function evaluarAutonomia(body, opciones = {}) {
       fallosFuentes.push("noticias_no_disponible");
     }
   }
+  // Fuente: recordatorio de renovación (Premium real que vence en ≤ 3 días; máx. una vez cada 24 h, compartido con el chat).
+  // No se marca como mostrado acá: solo si esta iniciativa es la elegida y el mensaje se generó.
+  let avisoRenovacion = null;
+  try {
+    const aviso = premiumManager.obtenerAvisoRenovacion(solicitud.userId, { ahora });
+    if (aviso.pendiente) {
+      avisoRenovacion = aviso;
+      const dia = new Date(ahora).toLocaleDateString("en-CA", { timeZone: zonaDe() });
+      eventos.push({
+        categoria: "EVENTO", fuente: "premium", referenciaEvento: "renovacion_premium:" + aviso.premiumHasta + ":" + dia,
+        motivo: "Recordatorio: la membresía Premium del usuario está por vencer", timestamp: ahora - 1000, expiresAt: Date.parse(aviso.premiumHasta),
+        contexto: { evidencia: premiumManager.lineaAvisoRenovacion(aviso), fuenteServidor: "renovacion_premium" }
+      });
+    }
+  } catch (error) {
+    console.error("[iniciativa] Aviso de renovación no disponible:", error.name);
+  }
   // Temas de compañía opcionales (salida, juego/pasatiempo, película, planear salida)
   if (opciones.companiaConfigurada ?? true) {
     eventos.push(...await fuentesCompania(solicitud.userId, memoriaServidor, ahora, {
@@ -496,6 +514,10 @@ export async function evaluarAutonomia(body, opciones = {}) {
     // Prefetch (entrega diferida offline): no se registra en la rotación hasta que realmente se entregue.
     if (!opciones.prefetch) {
       historialIniciativas.registrar(solicitud.userId, { fuente: fuenteElegida, referencia: decision.iniciativa.referenciaEvento }, finalAhora);
+    }
+    if (avisoRenovacion && fuenteElegida === "renovacion_premium") {
+      // Marca el aviso como mostrado (cooldown 24 h) solo si sigue pendiente al terminar de generar.
+      try { premiumManager.obtenerAvisoRenovacion(solicitud.userId, { ahora: finalAhora, registrar: true }); } catch { /* no bloquea la iniciativa */ }
     }
     return {
       ...decision, perfilRitmo: vigente.perfilRitmo, fallosFuentes,
