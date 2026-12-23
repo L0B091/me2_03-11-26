@@ -12,7 +12,7 @@ function premiumBetaHabilitado() {
 }
 
 function obtenerPrecioPremium() {
-  return Number(process.env.PREMIUM_PRICE_ARS || 3000);
+  return Number(process.env.PREMIUM_PRICE_ARS || 8000);
 }
 
 export const PLAN = {

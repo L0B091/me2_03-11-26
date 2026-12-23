@@ -92,7 +92,7 @@ export function funcionesApp(userId) {
   return {
     premium,
     lineas: [
-      `Plan del usuario: ${premium.premiumActivo ? "Premium activo" : "Free"} (Premium cuesta ARS ${Number(process.env.PREMIUM_PRICE_ARS || 3000)} por 30 días, pago por Mercado Pago)`,
+      `Plan del usuario: ${premium.premiumActivo ? "Premium activo" : "Free"} (Premium cuesta ARS ${Number(process.env.PREMIUM_PRICE_ARS || 8000)} por 30 días, pago por Mercado Pago)`,
       `Modo adulto: requiere Premium y verificación 18+; estado: ${adulto?.unlocked ? "activo en esta sesión" : adulto?.hasKeyword ? "apagado (se activa solo con la palabra clave del usuario, por sesión)" : "inactivo"}`,
       "Proyectos de programación: Premium (mini-repo por proyecto en el teléfono: archivos, versiones, diff y restauración por chat)",
       "Gestor para monotributista: Premium (facturas, categoría, vencimientos y notas por chat, guardado en el teléfono)",

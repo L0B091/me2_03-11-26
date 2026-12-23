@@ -115,9 +115,9 @@ test("verify: un pago real solo se acredita al usuario que nombra (external_refe
   const realFetch = globalThis.fetch;
   const pagos = {
     // MP puede devolver la metadata en snake_case: el dueño sigue identificado por external_reference.
-    [P(880001)]: { id: Number(P(880001)), status: "approved", currency_id: "ARS", transaction_amount: 3000, metadata: { user_id: duenio.id }, external_reference: duenio.id },
+    [P(880001)]: { id: Number(P(880001)), status: "approved", currency_id: "ARS", transaction_amount: 8000, metadata: { user_id: duenio.id }, external_reference: duenio.id },
     // Sin dueño identificable: nadie lo puede reclamar por /verify.
-    [P(880002)]: { id: Number(P(880002)), status: "approved", currency_id: "ARS", transaction_amount: 3000, metadata: {} }
+    [P(880002)]: { id: Number(P(880002)), status: "approved", currency_id: "ARS", transaction_amount: 8000, metadata: {} }
   };
   globalThis.fetch = async url => new Response(JSON.stringify(pagos[String(url).split("/").pop()] || { message: "Payment not found" }), { status: pagos[String(url).split("/").pop()] ? 200 : 404 });
   try {
@@ -157,7 +157,7 @@ test("webhook firmado: acredita al dueño (metadata user_id), rechaza dueños in
   const secret = "s3cr3t-test";
   const duenio = nuevoUsuario();
   const otro = nuevoUsuario();
-  const base = { status: "approved", currency_id: "ARS", transaction_amount: 3000 };
+  const base = { status: "approved", currency_id: "ARS", transaction_amount: 8000 };
   const pagos = {
     [P(990001)]: { id: Number(P(990001)), ...base, external_reference: duenio.id, metadata: { user_id: duenio.id } },
     [P(990002)]: { id: Number(P(990002)), ...base, external_reference: duenio.id, metadata: { user_id: otro.id } },

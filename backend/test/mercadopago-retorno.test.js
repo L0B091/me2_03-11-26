@@ -44,7 +44,7 @@ async function conMercadoPago(pagos, fn) {
 const verify = (url, token, body) => fetch(`${url}/api/mercadopago/verify`, {
   method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body)
 });
-const pago = (id, userId, status, extra = {}) => ({ id: Number(id), status, currency_id: "ARS", transaction_amount: 3000, external_reference: userId, metadata: { user_id: userId }, date_approved: status === "approved" ? new Date().toISOString() : null, ...extra });
+const pago = (id, userId, status, extra = {}) => ({ id: Number(id), status, currency_id: "ARS", transaction_amount: 8000, external_reference: userId, metadata: { user_id: userId }, date_approved: status === "approved" ? new Date().toISOString() : null, ...extra });
 
 test("vuelta aprobada: verify consulta MP por payment_id y activa Premium con fecha de vencimiento", async () => {
   const u = usuario("vuelta_ok");
