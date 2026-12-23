@@ -58,6 +58,12 @@ val googleWebClientId = firstNonBlank(
     System.getenv("ME2_ANDROID_GOOGLE_WEB_CLIENT_ID")
 )
 
+val githubClientId = firstNonBlank(
+    System.getenv("ME2_GITHUB_CLIENT_ID"),
+    findProperty("ME2_GITHUB_CLIENT_ID") as String?,
+    localProps.getProperty("ME2_GITHUB_CLIENT_ID")
+)
+
 // Product path: Google Sign-In is the only login. Default ON.
 val enableGoogleAuth =
     firstNonBlank(
@@ -106,6 +112,8 @@ android {
         buildConfigField("String", "MERCADO_PAGO_URL", mercadoPagoUrl.gradleQuoted())
         buildConfigField("String", "MERCADO_PAGO_PUBLIC_KEY", mercadoPagoPublicKey.gradleQuoted())
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", googleWebClientId.gradleQuoted())
+        // GitHub OAuth Device Flow (sección Proyectos): solo client_id público. Vacío = la app dice "GitHub no configurado".
+        buildConfigField("String", "GITHUB_CLIENT_ID", githubClientId.gradleQuoted())
         buildConfigField("boolean", "ENABLE_GOOGLE_AUTH", enableGoogleAuth.toString())
         buildConfigField("boolean", "DEMO_LOGIN_ENABLED", "false")
     }

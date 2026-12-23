@@ -604,6 +604,10 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
+        binding.projectsButton.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+            startActivity(android.content.Intent(this, com.me2.android.projects.ProjectsActivity::class.java))
+        }
         binding.profilePhotoFrame.setOnClickListener { profilePhotoPicker.launch("image/*") }
         binding.editProfileButton.setOnClickListener { profilePhotoPicker.launch("image/*") }
         refreshProfilePhoto()

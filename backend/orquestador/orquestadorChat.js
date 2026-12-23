@@ -19,6 +19,7 @@ import premiumManager from "../modulos/premium/premiumManager.js";
 import adultMode from "../modulos/premium/adultMode.js";
 import flujoPremium from "../modulos/premium/flujoPremium.js";
 import premiumLocal from "../modulos/premium/premiumLocal.js";
+import proyectosChat from "../modulos/premium/proyectosChat.js";
 import backupManager from "../modulos/premium/backupManager.js";
 import selectorMedia from "../modulos/media/selectorMedia.js";
 import reaccionAudiovisual from "../modulos/media/reaccionAudiovisual.js";
@@ -286,7 +287,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const persistirEnServidor = !memoriaLocal || memoriaLocal.source !== "android_local_primary";
 
   // [MEMORY] historial previo (antes de registrar este mensaje)
-  const historialPrevio = quitarMensajeActual(memoriaLocal?.recentConversation?.length
+  // [PROYECTOS] chat propio de un proyecto: usa SOLO el historial del proyecto (lo guarda el teléfono) y no toca el historial principal.
+  const proyectoTurno = proyectosChat.normalizarProyecto(contexto.proyecto);
+  let historialPrevio = quitarMensajeActual(memoriaLocal?.recentConversation?.length
     ? memoriaLocal.recentConversation
     : (esAnonimo ? [] : historialConversacion.obtenerHistorial(userId, 40)), mensajeUsuario);
 
@@ -299,9 +302,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   // Actividad (bitácora) + historial del mensaje del usuario (solo clientes sin memoria local primaria).
   // Android (memoria local primaria): igual se registra en disco del servidor la actividad (horas de interacción)
   // y una copia del historial, para que el enlace y la memoria real persistan en la PC.
-  const espejoDisco = !persistirEnServidor && userId !== "anonimo";
+  const espejoDisco = !persistirEnServidor && userId !== "anonimo" && !proyectoTurno;
   let actividadTurno = null;
-  if ((persistirEnServidor || espejoDisco) && userId !== "anonimo") {
+  if ((persistirEnServidor || espejoDisco) && userId !== "anonimo" && !proyectoTurno) {
     try {
       actividadTurno = registrarActividad.registrarActividad(userId, new Date());
       historialConversacion.registrarMensaje(userId, mensajeUsuario, "usuario");
@@ -369,6 +372,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   // [PREMIUM LOCAL] gestor fiscal (monotributo) + proyectos de programación: datos en el teléfono (o JSON del backend sin teléfono)
   let premiumLocalRes = null;
   try {
+    if (proyectoTurno) extra.push(...proyectosChat.lineasContexto(proyectoTurno, { premiumActivo: premium.premiumActivo }));
     premiumLocalRes = premiumLocal.procesar(userId, mensajeUsuario, {
       premiumActivo: premium.premiumActivo, local: contexto.premiumLocal, enTelefono: !persistirEnServidor
     });
@@ -454,7 +458,8 @@ async function orquestador(mensajeUsuario, contexto = {}) {
 
   // [OPENCODE BRIDGE] capa agéntica local (opcional): solo cuando el usuario pide trabajar sobre repos/código en su PC.
   let bridgeResultado = null;
-  if (opencodeBridge.estaHabilitado()) {
+  // En un chat de proyecto nunca se usa el puente de la PC (queda solo para el uso propio de Emanuel en el chat principal).
+  if (opencodeBridge.estaHabilitado() && !proyectoTurno) {
     try {
       bridgeResultado = await opencodeBridge.procesarTurno(mensajeUsuario, { userId, historial: historialPrevio });
       if (bridgeResultado) {
@@ -475,7 +480,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   }
 
   // [ENLACE PC] enlace permanente con la PC Ubuntu del usuario (solo si el puente OpenCode está habilitado).
-  if (opencodeBridge.estaHabilitado()) {
+  if (opencodeBridge.estaHabilitado() && !proyectoTurno) {
     extra.push("[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu del usuario (~/proyectos, OpenCode, GitHub CLI gh y todas las herramientas instaladas en su computadora: desarrollo Android con Android Studio, Android SDK (ANDROID_HOME=~/Android/Sdk, APIs 34 y 35), JDK 17, ./gradlew y adb para compilar y probar apps y APKs directamente en su PC, ComfyUI (se inicia a demanda con ~/ComfyUI/run-comfyui.sh y su API queda en http://127.0.0.1:8188), Blender, ffmpeg, correo/mails, scripts, archivos y servicios locales). Programás casi todo para Android desde su PC usando ME2 como interfaz. Nunca digas que no tenés acceso a su PC, a GitHub o a sus herramientas, ni que sos solo un chat sin herramientas; si el usuario pide una acción técnica sobre su PC, sus herramientas o GitHub, acompañalo y ejecutala a través del enlace con su PC.]");
   }
 
@@ -598,7 +603,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const media = formato.gif;
 
   // [MEMORY] write-back de la respuesta del LLM
-  if ((respuesta || media) && (persistirEnServidor || espejoDisco) && userId !== "anonimo") {
+  if ((respuesta || media) && (persistirEnServidor || espejoDisco) && userId !== "anonimo" && !proyectoTurno) {
     historialConversacion.registrarMensaje(userId, respuesta || `[GIF: ${(media.tags || []).join(", ")}]`, "asistente");
   }
 

@@ -369,6 +369,19 @@
         </LinearLayout>
 
 
+        <!-- PROYECTOS: abre la sección Proyectos (lista + nuevo proyecto + GitHub del usuario). -->
+        <TextView
+            android:id="@+id/projectsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_widget_card"
+            android:letterSpacing="0.16"
+            android:padding="14dp"
+            android:text="PROYECTOS  ›"
+            android:textColor="@color/me2_accent"
+            android:textSize="11sp" />
+
         <!-- MODO DEV (PC local por Tailscale): oculto por defecto; se muestra/oculta con long-press en la fecha (nodeIdText). -->
         <LinearLayout
             android:id="@+id/devModeSection"

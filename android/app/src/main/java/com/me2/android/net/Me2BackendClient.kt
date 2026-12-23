@@ -221,7 +221,9 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         /** Próximos eventos del calendario propio del teléfono (el orquestador los lee para consultar/borrar). */
         calendar: JSONArray? = null,
         /** Rastro de diagnóstico del despertador ([com.me2.android.notifications.Me2AlarmDiag]); va al log del backend. */
-        diagAlarmas: JSONArray? = null
+        diagAlarmas: JSONArray? = null,
+        /** Chat de un proyecto (sección Proyectos): {id, nombre, descripcion, repo, notas, historial, github}. Sin tokens. */
+        proyecto: JSONObject? = null
     ): BackendChatResult {
         val json = request(
             method = "POST",
@@ -234,6 +236,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
                     put("memoriaLocal", memory.toBackendContext().apply { calendar?.let { put("calendario", it) } })
                     // Premium local (gestor monotributista + proyectos): el orquestador lo transforma y devuelve el estado nuevo.
                     put("premiumLocal", memory.premiumLocalJson())
+                    if (proyecto != null) put("proyecto", proyecto)
                     if (initiative != null) put("iniciativa", initiative)
                     if (alarmaRespondida != null) put("alarmaRespondida", alarmaRespondida)
                     if (diagAlarmas != null && diagAlarmas.length() > 0) put("diagAlarmas", diagAlarmas)
