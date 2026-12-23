@@ -75,6 +75,19 @@
                     android:src="@drawable/ic_clear_b3" />
             </LinearLayout>
 
+            <!-- Sin conexión con el backend: aviso discreto; se oculta solo al reconectar. -->
+            <TextView
+                android:id="@+id/offlineBanner"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="48dp"
+                android:layout_marginTop="2dp"
+                android:letterSpacing="0.08"
+                android:text="Sin conexión · reintentando…"
+                android:textColor="@color/me2_text_muted"
+                android:textSize="10sp"
+                android:visibility="gone" />
+
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"

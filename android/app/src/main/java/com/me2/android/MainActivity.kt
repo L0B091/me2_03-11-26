@@ -439,6 +439,24 @@ class MainActivity : AppCompatActivity() {
             if (online) runCatching { flushPendingOffline() }.onFailure { Log.e(TAG, "pendientes offline: no se pudo iniciar", it) }
         }.also { networkMonitor = it }
         monitor.start()
+        com.me2.android.net.BackendReachability.addListener(reachabilityListener)
+        com.me2.android.net.BackendReachability.start(this)
+    }
+
+    /** Banner "Sin conexión · reintentando…" según responda o no el backend; al volver, se oculta y se sincroniza. */
+    private val reachabilityListener: (Boolean) -> Unit = { ok ->
+        if (!::binding.isInitialized || isDestroyed) {
+        } else {
+            binding.offlineBanner.visibility = if (ok) View.GONE else View.VISIBLE
+            if (!ok) binding.syncStatusText.setText(com.me2.android.net.NetworkStatusMonitor.labelFor(false))
+            else {
+                binding.syncStatusText.setText(com.me2.android.net.NetworkStatusMonitor.labelFor(true))
+                if (::currentSession.isInitialized) {
+                    runCatching { syncPremiumState() }
+                    runCatching { flushPendingOffline() }
+                }
+            }
+        }
     }
 
     override fun onStop() {
@@ -447,6 +465,7 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences(PREFS_WELCOME, MODE_PRIVATE).edit().putLong("stoppedAtWall", System.currentTimeMillis()).apply()
         }
         networkMonitor?.stop()
+        com.me2.android.net.BackendReachability.removeListener(reachabilityListener)
         super.onStop()
     }
 
@@ -1024,7 +1043,9 @@ class MainActivity : AppCompatActivity() {
         // Demo opens without Google. If backend is up, still hit /chat so LLM can be tested.
         // If backend is down, keep a local demo reply (no crash).
         // Sin red (también en demo): frase offline del banco + mensaje marcado pendiente.
-        if (!backendClient.isOnline(this)) {
+        // También si el último sondeo vio que el backend no responde (red sí, servidor apagado): respuesta amable ya.
+        if (!backendClient.isOnline(this) || com.me2.android.net.BackendReachability.reachable == false) {
+            if (backendClient.isOnline(this)) com.me2.android.net.BackendReachability.probeNow()
             replyOffline()
             return
         }
@@ -1063,13 +1084,13 @@ class MainActivity : AppCompatActivity() {
             }.onFailure { error ->
                 // Nunca ocultar el error real detrás del aviso del demo.
                 Log.e(TAG, "chat: falló el envío al backend (${error.javaClass.simpleName})", error)
+                com.me2.android.net.BackendReachability.probeNow()
                 runOnUiThread {
                     binding.sendButton.isEnabled = true
                     if (currentSession.isDemo) {
                         // En debug se agrega el tipo de error (diagnóstico en el teléfono real, sin adb).
-                        val detalle = if (BuildConfig.DEBUG) " [${error.javaClass.simpleName}: ${error.message.orEmpty().take(90)}]" else ""
                         appendAssistantReply(
-                            getString(R.string.demo_chat_notice) + detalle,
+                            getString(R.string.demo_chat_notice),
                             "DEMO",
                             "DEMO_LOOP",
                             typewriter = true

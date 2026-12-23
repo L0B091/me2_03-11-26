@@ -141,9 +141,10 @@ class LoginActivity : AppCompatActivity() {
             .requestEmail()
             .requestIdToken(clientId)
             .build()
-        val account = Tasks.await(GoogleSignIn.getClient(this, options).silentSignIn(), 10, TimeUnit.SECONDS)
+        val account = Tasks.await(GoogleSignIn.getClient(this, options).silentSignIn(), 5, TimeUnit.SECONDS)
         val idToken = account?.idToken?.takeIf { it.isNotBlank() } ?: return null
-        val session = persistBackendLogin(backendClient.authenticateWithGoogle(idToken), account)
+        // Timeouts cortos: sin backend (servidor apagado) no se deja la pantalla del logo esperando 15–45 s.
+        val session = persistBackendLogin(backendClient.authenticateWithGoogle(idToken, startupTimeouts = true), account)
         Log.i(TAG, "sesión recuperada en silencio al abrir")
         return session
     }
@@ -273,9 +274,10 @@ class LoginActivity : AppCompatActivity() {
             }.onFailure { error ->
                 runOnUiThread {
                     setAuthBusy(false)
+                    val sinConexion = error is java.io.IOException
                     Toast.makeText(
                         this,
-                        error.message ?: getString(R.string.login_google_backend_failed),
+                        if (sinConexion) "Sin conexión. Probá de nuevo en un momento." else getString(R.string.login_google_backend_failed),
                         Toast.LENGTH_LONG
                     ).show()
                 }
