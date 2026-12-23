@@ -293,7 +293,7 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {
             val fix = runCatching { com.me2.android.location.DeviceLocationProvider(app).refreshIfNeeded() }.getOrNull() ?: return@launch
-            if (session.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(app)) return@launch
+            if ((session.authToken.isNullOrBlank() && !session.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(app)) return@launch
             runCatching { backendClient.fetchWeatherLabel(session, fix.lat, fix.lon) }.getOrNull()?.let { label ->
                 runCatching {
                     sessionStorage.saveLastTemperature(label)
@@ -634,7 +634,7 @@ class MainActivity : AppCompatActivity() {
         binding.signOutButton.setOnClickListener {
             val shouldBackup =
                 currentSession.isPremium &&
-                    !currentSession.authToken.isNullOrBlank() &&
+                    !(currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) &&
                     backendClient.isConfigured() &&
                     backendClient.isOnline(this)
 
@@ -1059,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
-        if (!currentSession.isDemo && currentSession.authToken.isNullOrBlank()) {
+        if (!currentSession.isDemo && !currentSession.isDeviceSession && (currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession)) {
             replyOffline()
             return
         }
@@ -1171,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
         val session = currentSession
         val ready = runCatching { backendClient.isConfigured() && backendClient.isOnline(this) }.getOrDefault(false)
         if (!ready) return
-        if (!session.isDemo && session.authToken.isNullOrBlank()) return
+        if (!session.isDemo && !session.isDeviceSession && (session.authToken.isNullOrBlank() && !session.isDeviceSession)) return
         if (com.me2.android.offline.PendingChatGate.inFlight.get()) return
         val store = localMemoryStore
         val userId = session.id
@@ -1403,7 +1403,7 @@ class MainActivity : AppCompatActivity() {
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true
         if (!::currentSession.isInitialized || paymentCheckInFlight) return true
         val session = currentSession
-        if (session.authToken.isNullOrBlank() || !backendClient.isConfigured()) {
+        if ((session.authToken.isNullOrBlank() && !session.isDeviceSession) || !backendClient.isConfigured()) {
             showPaymentOutcome(com.me2.android.payments.PaymentOutcome.Unverified)
             return true
         }
@@ -1446,7 +1446,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val session = currentSession
-        if (session.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) return
+        if ((session.authToken.isNullOrBlank() && !session.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) return
         val baseline = checkoutPrefs.getLong(KEY_CHECKOUT_BASELINE, 0L)
         paymentCheckInFlight = true
         thread(name = "me2-pago-refresco") {
@@ -1481,7 +1481,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncPremiumState() {
-        if (currentSession.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
+        if ((currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
             return
         }
 
@@ -1505,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncBackendAlarms() {
-        if (currentSession.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
+        if ((currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
             return
         }
         thread {
@@ -2133,7 +2133,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun requestAgeVerification() {
         val webId = ApiConfig.googleWebClientId
-        if (ageAuthInFlight || webId.isBlank() || currentSession.authToken.isNullOrBlank()) return
+        if (ageAuthInFlight || webId.isBlank() || (currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession)) return
         ageAuthInFlight = true
         runCatching {
             com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this)
@@ -2154,7 +2154,7 @@ class MainActivity : AppCompatActivity() {
 
     /** El backend canjea el código y lee la fecha (People API); el próximo turno del flujo Premium ya la usa. */
     private fun submitAgeCode(code: String?) {
-        if (code.isNullOrBlank() || currentSession.authToken.isNullOrBlank()) return
+        if (code.isNullOrBlank() || (currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession)) return
         val session = currentSession
         thread {
             runCatching { backendClient.submitAgeAuthCode(session, code) }
@@ -2171,7 +2171,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resolveAlarmEvent(alarmId: String, stage: Int, onReported: () -> Unit = {}) {
-        if (currentSession.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
+        if ((currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
             return
         }
         thread {
@@ -2235,7 +2235,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performPremiumBackup(onComplete: (() -> Unit)? = null) {
-        if (currentSession.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
+        if ((currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
             Toast.makeText(this, getString(R.string.premium_backup_failed), Toast.LENGTH_SHORT).show()
             onComplete?.invoke()
             return
@@ -2268,7 +2268,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restorePremiumBackup(silent: Boolean = false) {
-        if (currentSession.authToken.isNullOrBlank() || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
+        if ((currentSession.authToken.isNullOrBlank() && !currentSession.isDeviceSession) || !backendClient.isConfigured() || !backendClient.isOnline(this)) {
             if (!silent) {
                 Toast.makeText(this, getString(R.string.premium_restore_failed), Toast.LENGTH_SHORT).show()
             }

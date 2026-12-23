@@ -62,6 +62,18 @@
             android:textColor="@color/me2_accent"
             android:textSize="10sp" />
     </LinearLayout>
+        <TextView
+            android:id="@+id/offlineBanner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="2dp"
+            android:letterSpacing="0.08"
+            android:text="Sin conexión · reintentando…"
+            android:textColor="@color/me2_text_muted"
+            android:textSize="10sp"
+            android:visibility="gone" />
+
 
     <!-- Mismo contenedor del avatar que el chat principal (el orquestador decide el clip vía /chat). -->
     <FrameLayout

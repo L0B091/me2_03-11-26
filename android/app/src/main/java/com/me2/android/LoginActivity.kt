@@ -106,6 +106,17 @@ class LoginActivity : AppCompatActivity() {
         }
 
         var existing = runCatching { sessionStorage.loadUser() }.getOrNull()
+        if (!BuildConfig.ME2_GOOGLE_LOGIN_ENABLED) {
+            // Login con Google apagado: sesión local por dispositivo, persistente y sin red.
+            if (existing != null && !existing.isDemo) return existing
+            val prefs = SecurePreferences.open(this, "me2_device_secure")
+            val deviceId = prefs.getString("device_id", null)?.takeIf { it.length >= 16 }
+                ?: java.util.UUID.randomUUID().toString().replace("-", "").also { prefs.edit().putString("device_id", it).commit() }
+            val local = UserSession.deviceSession(deviceId)
+            sessionStorage.saveUserCommit(local)
+            Log.i(TAG, "sesión local por dispositivo lista")
+            return local
+        }
         if (existing?.isDemo == true && !ApiConfig.demoLoginEnabled) {
             // Release: el camino demo está apagado; una sesión demo previa no se reutiliza.
             runCatching { sessionStorage.clear() }
@@ -115,7 +126,7 @@ class LoginActivity : AppCompatActivity() {
             // Regla: con sesión guardada se entra directo, siempre. Cerrar la app rápido o que el sistema la mate no
             // cuenta: solo se frena si Main reportó 2 errores seguidos (evita un bucle Login↔Main) y aun así la
             // sesión se conserva y el botón reabre Main sin pasar por Google. La demo sí se descarta.
-            if (!shouldHoldAfterMainErrors(mainErrors(this))) return existing
+            if (!BuildConfig.ME2_GOOGLE_LOGIN_ENABLED || !shouldHoldAfterMainErrors(mainErrors(this))) return existing
             Log.w(TAG, "Main falló 2 veces seguidas; se espera un toque para reabrir (sesión conservada)")
             if (existing.isDemo) {
                 runCatching { sessionStorage.clear() }

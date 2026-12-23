@@ -1,3 +1,4 @@
+import { identidadDispositivo } from "../auth/authMiddleware.js";
 // seguridad/http.js — hardening HTTP: headers estilo helmet, CORS estricto, auth por defecto (whitelist de públicos),
 // validación de /chat y redacción de secretos/PII en logs.
 import login from "../auth/login.js";
@@ -83,6 +84,10 @@ export function authPorDefecto(req, res, next) {
   const header = String(req.headers.authorization || "");
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   const auth = token ? login.validarToken(token) : null;
+  if (!auth && !token) {
+    const dev = identidadDispositivo(req);
+    if (dev) { req.auth = { userId: dev, dispositivo: true }; req.authToken = null; return next(); }
+  }
   if (!auth) return res.status(401).json({ ok: false, error: "Autenticación requerida" });
   req.auth = auth;
   req.authToken = token;

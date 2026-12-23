@@ -158,6 +158,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             connectTimeout = 10_000; readTimeout = 20_000
             // El token de sesión solo viaja al origen del backend.
             authToken?.takeIf { BackendUrlPolicy.mayAttachToken(baseUrl, url) }?.let { setRequestProperty("Authorization", "Bearer $it") }
+            if (authToken.isNullOrBlank()) DeviceIdentity.id()?.let { setRequestProperty("X-ME2-Device-Id", it) }
         }
         try {
             if (c.responseCode == 401) throw AuthRequiredException("HTTP 401")
@@ -595,6 +596,8 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             if (!authToken.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer ".plus(authToken))
             }
+            // Sesión local por dispositivo (sin token): identidad estable para chat/Premium/pagos.
+            if (authToken.isNullOrBlank()) DeviceIdentity.id()?.let { setRequestProperty("X-ME2-Device-Id", it) }
             doInput = true
             if (body != null) {
                 doOutput = true

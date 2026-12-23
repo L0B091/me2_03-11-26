@@ -26,7 +26,7 @@ import codigoMemoria from "./memoria/codigoMemoria.js";
 import documentosFiscales from "./memoria/documentosFiscales.js";
 import googleAuth from "./auth/googleAuth.js";
 import login from "./auth/login.js";
-import { optionalAuth, requireAuth } from "./auth/authMiddleware.js";
+import { optionalAuth, requireAuth, identidadDispositivo } from "./auth/authMiddleware.js";
 import bitacoraManager from "./modulos/bitacora/bitacoraManager.js";
 import datosUsuario from "./memoria/datosUsuario.js";
 import flujoPremium from "./modulos/premium/flujoPremium.js";
@@ -565,6 +565,8 @@ function anonimoPermitido() {
 function identidadObligatoria(req, res, next) {
   if (req.authToken && !req.auth) return res.status(401).json({ ok: false, error: "Sesión vencida o inválida" });
   if (!req.auth && !anonimoPermitido()) return res.status(401).json({ ok: false, error: "Autenticación requerida" });
+  const dispositivo = req.auth ? null : identidadDispositivo(req);
+  if (dispositivo) req.auth = { userId: dispositivo, dispositivo: true };
   req.identidad = req.auth?.userId || "anonimo";
   return next();
 }

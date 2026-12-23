@@ -227,4 +227,19 @@ class ProjectsActivity : AppCompatActivity() {
         }
     }
     @Suppress("unused") private val unusedColor = Color.TRANSPARENT
+
+    private val reachabilityListener: (Boolean) -> Unit = { ok ->
+        if (!isDestroyed) binding.offlineBanner.visibility = if (ok) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    override fun onStart() {
+        super.onStart()
+        com.me2.android.net.BackendReachability.addListener(reachabilityListener)
+        com.me2.android.net.BackendReachability.start(this)
+    }
+
+    override fun onStop() {
+        com.me2.android.net.BackendReachability.removeListener(reachabilityListener)
+        super.onStop()
+    }
 }

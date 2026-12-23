@@ -64,6 +64,12 @@ val githubClientId = firstNonBlank(
     localProps.getProperty("ME2_GITHUB_CLIENT_ID")
 )
 
+val googleLoginEnabled = firstNonBlank(
+    System.getenv("ME2_GOOGLE_LOGIN_ENABLED"),
+    findProperty("ME2_GOOGLE_LOGIN_ENABLED") as String?,
+    localProps.getProperty("ME2_GOOGLE_LOGIN_ENABLED")
+).equals("true", ignoreCase = true)
+
 // Product path: Google Sign-In is the only login. Default ON.
 val enableGoogleAuth =
     firstNonBlank(
@@ -115,6 +121,8 @@ android {
         // GitHub OAuth Device Flow (sección Proyectos): solo client_id público. Vacío = la app dice "GitHub no configurado".
         buildConfigField("String", "GITHUB_CLIENT_ID", githubClientId.gradleQuoted())
         buildConfigField("boolean", "ENABLE_GOOGLE_AUTH", enableGoogleAuth.toString())
+        // Login con Google en la pantalla de inicio. Apagado por defecto (pedido de Emanuel): sesión local por dispositivo.
+        buildConfigField("boolean", "ME2_GOOGLE_LOGIN_ENABLED", googleLoginEnabled.toString())
         buildConfigField("boolean", "DEMO_LOGIN_ENABLED", "false")
     }
 

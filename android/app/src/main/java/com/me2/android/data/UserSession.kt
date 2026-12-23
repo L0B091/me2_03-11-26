@@ -17,12 +17,24 @@ data class UserSession(
     val isDemo: Boolean
         get() = id == DEMO_USER_ID
 
+    val isDeviceSession: Boolean
+        get() = id.startsWith(DEVICE_ID_PREFIX)
+
+    /** Id aleatorio del dispositivo (sin prefijo), para el header X-ME2-Device-Id. */
+    val deviceId: String?
+        get() = if (isDeviceSession) id.removePrefix(DEVICE_ID_PREFIX) else null
+
     /** Nombre para saludos offline: primer nombre real; nunca el rótulo de la sesión demo ("Vista previa"). */
     val greetingName: String?
         get() = if (isDemo) null else displayName.trim().substringBefore(' ').ifBlank { null }
 
     companion object {
         const val DEMO_USER_ID = "demo-preview-local"
+
+        const val DEVICE_ID_PREFIX = "dev_"
+
+        /** Sesión local por dispositivo (sin Google ni token): el backend la identifica por X-ME2-Device-Id. */
+        fun deviceSession(deviceId: String): UserSession = UserSession(displayName = "", email = "", id = DEVICE_ID_PREFIX + deviceId)
 
         /** Local-only session so MainActivity can open without OAuth. */
         fun demoPreview(): UserSession = UserSession(

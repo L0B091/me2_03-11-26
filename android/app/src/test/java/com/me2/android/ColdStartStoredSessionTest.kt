@@ -77,6 +77,12 @@ class ColdStartStoredSessionTest {
         LoginActivity.markMainLaunchFailed(app)
         val login = Robolectric.buildActivity(LoginActivity::class.java).setup().get()
         idle()
+        if (!BuildConfig.ME2_GOOGLE_LOGIN_ENABLED) {
+            // Sin pantalla de login no hay bucle que frenar: entra directo al chat con la sesión conservada.
+            assertEquals(MainActivity::class.java.name, shadowOf(login).nextStartedActivity?.component?.className)
+            assertEquals("tok-real", SessionStorage(app).loadUser()?.authToken)
+            return
+        }
         // Se frena el bucle Login↔Main, pero tocar el botón reabre el chat directamente (no abre Google).
         assertNull(shadowOf(login).nextStartedActivity)
         val button = login.findViewById<View>(R.id.googleButton)
@@ -90,10 +96,29 @@ class ColdStartStoredSessionTest {
     @Test fun sinSesionSeMuestraElLogin() {
         val login = Robolectric.buildActivity(LoginActivity::class.java).setup().get()
         idle()
-        assertNull(shadowOf(login).nextStartedActivity)
-        assertFalse(login.isFinishing)
-        assertEquals(View.VISIBLE, login.findViewById<View>(R.id.googleButton).visibility)
+        if (BuildConfig.ME2_GOOGLE_LOGIN_ENABLED) {
+            assertNull(shadowOf(login).nextStartedActivity)
+            assertFalse(login.isFinishing)
+            assertEquals(View.VISIBLE, login.findViewById<View>(R.id.googleButton).visibility)
+        } else {
+            // Login con Google apagado: se crea la sesión local por dispositivo y se entra directo al chat.
+            assertEquals(MainActivity::class.java.name, shadowOf(login).nextStartedActivity?.component?.className)
+            val u = SessionStorage(app).loadUser()
+            assertTrue(u?.isDeviceSession == true)
+            assertTrue((u?.deviceId?.length ?: 0) >= 16)
+        }
     }
+
+    @Test fun sesionPorDispositivoEsEstableEntreAperturas() {
+        if (BuildConfig.ME2_GOOGLE_LOGIN_ENABLED) return
+        idle(Robolectric.buildActivity(LoginActivity::class.java).setup().get())
+        val first = SessionStorage(app).loadUser()?.id
+        SessionStorage(app).clear() // p. ej. tras "cerrar sesión"
+        idle(Robolectric.buildActivity(LoginActivity::class.java).setup().get())
+        assertEquals(first, SessionStorage(app).loadUser()?.id)
+    }
+
+    private fun idle(a: Any) = idle()
 
     @Test fun arranqueEstableReseteaLosErrores() {
         LoginActivity.markMainLaunchFailed(app)
