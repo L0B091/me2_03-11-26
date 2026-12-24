@@ -21,6 +21,7 @@ import flujoPremium from "../modulos/premium/flujoPremium.js";
 import premiumLocal from "../modulos/premium/premiumLocal.js";
 import proyectosChat from "../modulos/premium/proyectosChat.js";
 import busquedaWeb from "../herramientas/busquedaWeb.js";
+import navegacionWeb from "../herramientas/navegacionWeb.js";
 import backupManager from "../modulos/premium/backupManager.js";
 import selectorMedia from "../modulos/media/selectorMedia.js";
 import reaccionAudiovisual from "../modulos/media/reaccionAudiovisual.js";
@@ -459,13 +460,6 @@ async function orquestador(mensajeUsuario, contexto = {}) {
 
   // [BÚSQUEDA WEB] información externa/actual (links, precios, compras, noticias…): búsqueda sin API key, tope ~8 s, nunca rompe el chat.
   let lineasWeb = [];
-  try {
-    lineasWeb = await busquedaWeb.contextoBusquedaWeb(mensajeUsuario);
-    extra.push(...lineasWeb);
-  } catch (error) {
-    console.error("[busquedaWeb] error:", error?.message || error);
-  }
-
   // [OPENCODE BRIDGE] capa agéntica local (opcional): solo cuando el usuario pide trabajar sobre repos/código en su PC.
   let bridgeResultado = null;
   // En un chat de proyecto nunca se usa el puente de la PC (queda solo para el uso propio de Emanuel en el chat principal).
@@ -488,6 +482,28 @@ async function orquestador(mensajeUsuario, contexto = {}) {
       console.error("[opencodeBridge] error:", error?.message || error);
     }
   }
+
+  // [NAVEGACIÓN] pedido explícito de navegar (o URL en el mensaje): loop acotado con herramientas; si falla, búsqueda normal.
+  let respuestaNavegacion = null;
+  // No corre si el puente OpenCode ya resolvió el turno (uso propio de Emanuel sobre su PC/GitHub).
+  if (!bridgeResultado?.textoDirecto && navegacionWeb.habilitada() && navegacionWeb.pideNavegacion(mensajeUsuario)) {
+    try {
+      const nav = await navegacionWeb.navegar(mensajeUsuario);
+      if (nav.ok) { respuestaNavegacion = nav.respuesta; lineasWeb = nav.lineas || []; }
+      else console.log("[navegacionWeb] sin resultado (" + nav.motivo + "); se usa la búsqueda normal");
+    } catch (error) {
+      console.error("[navegacionWeb] error:", error?.message || error);
+    }
+  }
+  try {
+    if (!respuestaNavegacion) {
+      lineasWeb = await busquedaWeb.contextoBusquedaWeb(mensajeUsuario);
+      extra.push(...lineasWeb);
+    }
+  } catch (error) {
+    console.error("[busquedaWeb] error:", error?.message || error);
+  }
+
 
   // [ENLACE PC] enlace permanente con la PC Ubuntu del usuario (solo si el puente OpenCode está habilitado).
   if (opencodeBridge.estaHabilitado() && !proyectoTurno) {
@@ -547,7 +563,10 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let pistaReaccion = null;
   let pistaGesto = null;
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
-  if (bridgeResultado?.textoDirecto) {
+  if (respuestaNavegacion) {
+    respuesta = respuestaNavegacion;
+    debugLLM = { ...debugLLM, used: true, reason: "navegacion_web" };
+  } else if (bridgeResultado?.textoDirecto) {
     // El puente OpenCode ya resolvió este turno (done, running, empty o error): su respuesta va directo al usuario,
     // sin una segunda pasada por el modelo del chat, que la ignoraba y negaba el acceso a la PC/GitHub.
     respuesta = bridgeResultado.textoDirecto;
