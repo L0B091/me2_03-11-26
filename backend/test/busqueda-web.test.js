@@ -78,3 +78,12 @@ test("toggle ME2_WEB_SEARCH_ENABLED=false apaga la búsqueda", async () => {
     assert.deepEqual(await bw.contextoBusquedaWeb("link mercadolibre", { fetchImpl: async () => resp("") }), []);
   } finally { delete process.env.ME2_WEB_SEARCH_ENABLED; }
 });
+
+import { asegurarLinks as _al } from "../herramientas/busquedaWeb.js";
+test("asegurarLinks agrega links reales si el modelo niega la web", () => {
+  const lineas = ["Mercado Libre — búsqueda «busca polo»: https://listado.mercadolibre.com.ar/busca-polo"];
+  const r = _al("Ahora que lo decís… no puedo acceder directamente a Mercado Libre ni generar enlaces de compra.", lineas);
+  if (!r.includes("https://listado.mercadolibre.com.ar/busca-polo") || /no puedo acceder/.test(r)) throw new Error(r);
+  const ok = "Mirá: https://listado.mercadolibre.com.ar/busca-polo";
+  if (_al(ok, lineas) !== ok) throw new Error("cambió respuesta correcta");
+});

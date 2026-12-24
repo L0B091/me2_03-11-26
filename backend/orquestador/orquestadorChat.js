@@ -458,8 +458,10 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   if (inyeccion.sospechoso) extra.push(guardia.AVISO_INYECCION);
 
   // [BÚSQUEDA WEB] información externa/actual (links, precios, compras, noticias…): búsqueda sin API key, tope ~8 s, nunca rompe el chat.
+  let lineasWeb = [];
   try {
-    extra.push(...await busquedaWeb.contextoBusquedaWeb(mensajeUsuario));
+    lineasWeb = await busquedaWeb.contextoBusquedaWeb(mensajeUsuario);
+    extra.push(...lineasWeb);
   } catch (error) {
     console.error("[busquedaWeb] error:", error?.message || error);
   }
@@ -609,6 +611,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     : { formato: "texto", texto: null, gif: null, motivo: "llm_no_disponible" };
   respuesta = respuesta != null ? formato.texto : null;
   const media = formato.gif;
+
+  // [BÚSQUEDA WEB] garantía: si hubo resultados y el modelo no compartió links (o negó tener internet), se agregan los reales.
+  if (respuesta && lineasWeb.length) respuesta = busquedaWeb.asegurarLinks(respuesta, lineasWeb);
 
   // [MEMORY] write-back de la respuesta del LLM
   if ((respuesta || media) && (persistirEnServidor || espejoDisco) && userId !== "anonimo" && !proyectoTurno) {

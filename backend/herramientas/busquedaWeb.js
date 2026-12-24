@@ -208,6 +208,20 @@ export async function contextoBusquedaWeb(mensaje, { fetchImpl = fetch, ahora = 
   }
 }
 
+const RE_NIEGA_WEB = /no (puedo|tengo)[^.\n]{0,40}(acceder|acceso|buscar|generar enlaces|internet|la web)[^.\n]*[.\n)]?/gi;
+
+/** Si el modelo no dio ningún link real de los resultados (o negó tener web), agrega los links reales al final. */
+export function asegurarLinks(respuesta, lineas) {
+  const urls = [...new Set(lineas.join("\n").match(/https?:\/\/[^\s)»"]+/g) || [])].slice(0, 4);
+  if (!urls.length) return respuesta;
+  const tieneLink = urls.some(u => respuesta.includes(u));
+  const niega = RE_NIEGA_WEB.test(respuesta); RE_NIEGA_WEB.lastIndex = 0;
+  if (tieneLink && !niega) return respuesta;
+  let base = niega ? respuesta.replace(RE_NIEGA_WEB, "").replace(/\(\s*\)/g, "").trim() : respuesta;
+  if (niega && base.length < 40) base = "Busqué en internet y encontré esto:";
+  return base + "\n\n🔗 " + urls.join("\n🔗 ");
+}
+
 export function _limpiarCache() { cache.clear(); }
 
-export default { contextoBusquedaWeb, necesitaBusqueda, esPedidoMercadoLibre, consultaProducto, urlListadoML, habilitada };
+export default { contextoBusquedaWeb, asegurarLinks, necesitaBusqueda, esPedidoMercadoLibre, consultaProducto, urlListadoML, habilitada };
