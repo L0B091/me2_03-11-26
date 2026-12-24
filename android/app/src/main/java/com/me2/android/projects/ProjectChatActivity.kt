@@ -63,13 +63,22 @@ class ProjectChatActivity : AppCompatActivity() {
         setContentView(binding.root)
         val s = SessionStorage(this).loadUser()
         projectId = intent.getStringExtra(EXTRA_ID).orEmpty()
-        if (s == null || !s.isPremium || projectId.isBlank()) { finish(); return }
+        if (s == null || !s.accesoPremium || projectId.isBlank()) { finish(); return }
         session = s
         store = ProjectStore(this)
         binding.projectChatRecyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         binding.projectChatRecyclerView.adapter = adapter
         binding.projectBack.setOnClickListener { finish() }
         binding.projectEdit.setOnClickListener { editarNotas() }
+        binding.projectFiles.setOnClickListener {
+            val repo = store.get(session.id, projectId)?.repo.orEmpty()
+            if (repo.isBlank()) return@setOnClickListener
+            if (!GitHubAccount.conectado(this)) {
+                android.widget.Toast.makeText(this, "Conectá tu GitHub en Proyectos para ver los archivos.", android.widget.Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            startActivity(android.content.Intent(this, ProjectFilesActivity::class.java).putExtra(ProjectFilesActivity.EXTRA_REPO, repo))
+        }
         binding.projectSendButton.setOnClickListener { enviar() }
         binding.projectMessageInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { enviar(); true } else false
@@ -84,6 +93,7 @@ class ProjectChatActivity : AppCompatActivity() {
         binding.projectTitle.text = p.nombre
         binding.projectSubtitle.text = listOfNotNull(p.repo.takeIf { it.isNotBlank() }, p.descripcion.takeIf { it.isNotBlank() })
             .joinToString(" · ").ifBlank { "Chat del proyecto" }
+        binding.projectFiles.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
         if (!busy) {
             messages.clear()
             p.historial.forEach { messages += ChatMessage(if (it.role == "user") it.text.uppercase(Locale.getDefault()) else it.text, it.role != "user") }
@@ -115,7 +125,7 @@ class ProjectChatActivity : AppCompatActivity() {
         reposo()
     }
 
-    private fun permisos() = MediaPermisos(premium = session.isPremium, adulto = false)
+    private fun permisos() = MediaPermisos(premium = session.accesoPremium, adulto = false)
 
     private fun play(r: MediaResource?, loop: Boolean) {
         val p = player ?: return
@@ -167,8 +177,11 @@ class ProjectChatActivity : AppCompatActivity() {
         val previo = proyecto.copy(historial = proyecto.historial.dropLast(1))
         thread(name = "me2-project-chat") {
             val gh = if (previo.repo.isNotBlank() && GitHubAccount.conectado(this)) {
-                githubCache?.takeIf { it.first == previo.repo }?.second
+                val base = githubCache?.takeIf { it.first == previo.repo }?.second
                     ?: runCatching { GitHubAccount.datosRepo(this, previo.repo) }.getOrNull().also { githubCache = previo.repo to it }
+                // Si el usuario menciona archivos del repo, se leen del teléfono y van en el contexto (sin token).
+                val contenidos = runCatching { contenidosMencionados(previo, base, texto) }.getOrDefault(org.json.JSONArray())
+                if (contenidos.length() > 0) JSONObject((base ?: JSONObject()).toString()).put("contenidos", contenidos) else base
             } else null
             val memoria = LocalMemoryStore(this).load(session.id)
             val r = runCatching { backend.sendChat(session, memoria, texto, proyecto = ProjectStore.backendJson(previo, gh)) }
@@ -182,13 +195,95 @@ class ProjectChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun responder(texto: String, res: com.me2.android.net.BackendChatResult?) {
+    /** Rutas de archivos mencionadas en el mensaje (o en los últimos turnos) que se leen del repositorio. */
+    private fun contenidosMencionados(p: Me2Project, base: JSONObject?, texto: String): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        val contexto = (p.historial.takeLast(4).joinToString(" ") { it.text } + " " + texto)
+        val raiz = base?.optJSONArray("archivos")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val candidatos = LinkedHashSet<String>()
+        Regex("""[\w.\-]+(?:/[\w.\-]+)+|(?<![\w/])[\w\-]+\.[A-Za-z][\w]{0,7}""").findAll(texto).forEach { candidatos += it.value.trim('.', '/') }
+        // Nombres de la raíz mencionados sin extensión (p. ej. «README», «gradlew»).
+        raiz.forEach { n -> if (n.isNotBlank() && Regex("(?<![\\w/])" + Regex.escape(n) + "(?![\\w/])").containsMatchIn(texto)) candidatos += n }
+        if (candidatos.isEmpty() && Regex("(?i)\\b(ese|este|el) archivo\\b").containsMatchIn(texto)) {
+            Regex("""[\w.\-]+(?:/[\w.\-]+)+|(?<![\w/])[\w\-]+\.[A-Za-z][\w]{0,7}""").findAll(contexto).forEach { candidatos += it.value.trim('.', '/') }
+        }
+        for (c in candidatos) {
+            if (out.length() >= 3) break
+            if (c.startsWith("http") || c.contains("..")) continue
+            val ruta = if (c.contains('/')) c else (raiz.firstOrNull { it.equals(c, true) } ?: c)
+            val a = runCatching { GitHubAccount.leerArchivoRepo(this, p.repo, ruta) }.getOrNull() ?: continue
+            val t = a.texto ?: continue
+            out.put(JSONObject().put("ruta", a.ruta).put("contenido", t.take(8000)))
+        }
+        return out
+    }
+
+    data class Propuesta(val ruta: String, val mensaje: String, val contenido: String)
+
+    private fun extraerPropuesta(reply: String): Pair<String, Propuesta?> {
+        val m = Regex("""<<<ME2_ARCHIVO\s+ruta="([^"]+)"(?:\s+mensaje="([^"]*)")?\s*>>>\r?\n?([\s\S]*?)\r?\n?<<<FIN_ME2_ARCHIVO>>>""").find(reply)
+            ?: return reply to null
+        val visible = (reply.removeRange(m.range)).trim()
+        return visible to Propuesta(m.groupValues[1].trim().trim('/'), m.groupValues[2].trim(), m.groupValues[3])
+    }
+
+    /** Cambio propuesto por el modelo: se muestra y solo se guarda en GitHub si el usuario confirma. */
+    private fun mostrarPropuesta(pr: Propuesta) {
+        val repo = store.get(session.id, projectId)?.repo.orEmpty()
+        if (repo.isBlank() || pr.ruta.isBlank() || pr.ruta.contains("..")) return
+        val vista = android.widget.TextView(this).apply {
+            text = pr.contenido
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 11f
+            setTextIsSelectable(true)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cambio propuesto: " + pr.ruta)
+            .setMessage("Repositorio " + repo + ". Se guarda en GitHub solo si confirmás.")
+            .setView(android.widget.ScrollView(this).apply { addView(vista) })
+            .setNegativeButton("Descartar", null)
+            .setPositiveButton("Confirmar y guardar") { _, _ -> confirmarPropuesta(repo, pr) }
+            .show()
+    }
+
+    private fun confirmarPropuesta(repo: String, pr: Propuesta) {
+        if (!GitHubAccount.conectado(this)) {
+            responderLocal("No se guardó: conectá tu GitHub en Proyectos.")
+            return
+        }
+        thread(name = "me2-repo-propuesta") {
+            val r = runCatching {
+                val sha = GitHubAccount.shaArchivo(this, repo, pr.ruta)
+                GitHubAccount.guardarArchivo(this, repo, pr.ruta, pr.contenido, pr.mensaje.ifBlank { "Actualizar " + pr.ruta + " desde ME2" }, sha)
+                sha == null
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                r.onSuccess { creado -> responderLocal((if (creado) "Creé " else "Guardé ") + "«" + pr.ruta + "» en GitHub (" + repo + ").") }
+                    .onFailure { responderLocal("No pude guardar «" + pr.ruta + "» en GitHub. " + GitHubAccount.mensajeError(it)) }
+            }
+        }
+    }
+
+    private fun responderLocal(texto: String) {
         store.appendMessage(session.id, projectId, "assistant", texto)
         messages += ChatMessage(texto, true)
         adapter.submitList(messages.toList())
         binding.projectChatRecyclerView.scrollToPosition(messages.size - 1)
+    }
+
+    private fun responder(textoOriginal: String, res: com.me2.android.net.BackendChatResult?) {
+        val (texto, propuesta) = extraerPropuesta(textoOriginal)
+        val textoVisible = texto.ifBlank { if (propuesta != null) "Te propongo este cambio en «" + propuesta.ruta + "». Revisalo y confirmá si lo guardo en GitHub." else texto }
+        store.appendMessage(session.id, projectId, "assistant", textoVisible)
+        messages += ChatMessage(textoVisible, true)
+        adapter.submitList(messages.toList())
+        binding.projectChatRecyclerView.scrollToPosition(messages.size - 1)
         val cue = res?.audiovisual?.let { AvatarCueMapper.fromCue(it) }
         if (cue != null) pedir(cue) else reposo()
+        propuesta?.let { mostrarPropuesta(it) }
     }
 
     private fun editarNotas() {

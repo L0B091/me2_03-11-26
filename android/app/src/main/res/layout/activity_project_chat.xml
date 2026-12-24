@@ -54,6 +54,16 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/projectFiles"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:text="ARCHIVOS"
+            android:textColor="@color/me2_accent"
+            android:textSize="10sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/projectEdit"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

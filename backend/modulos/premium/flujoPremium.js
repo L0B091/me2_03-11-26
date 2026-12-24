@@ -93,6 +93,8 @@ function lineasEdad(ev) {
  */
 export async function procesar(userId, mensaje, { premium, generarLink, ahora = Date.now() } = {}) {
   if (!userId || userId === "anonimo") return { lineas: [], estado: null, link: null, evento: null };
+  // Premium apagado temporalmente: sin ofertas, links de pago ni avisos de renovación.
+  if (premiumManager.todoGratisHabilitado()) return { lineas: [], estado: null, link: null, evento: null };
   let f = obtener(userId);
   const premiumActivo = Boolean(premium?.premiumActivo ?? premiumManager.obtenerEstado(userId).premiumActivo);
 

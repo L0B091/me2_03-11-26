@@ -133,6 +133,22 @@ data class LocalMe2Memory(
     fun premiumLocalJson(): JSONObject = runCatching { JSONObject(premiumLocal) }.getOrDefault(JSONObject())
 
     /** Momento de la última interacción real (para el hilo de continuidad del respaldo). */
+    /**
+     * Historial reciente que viaja en cada /chat: hasta 20 mensajes, recortados a un presupuesto de caracteres
+     * (se conservan siempre los más nuevos) para que el modelo siga el hilo sin inflar el pedido.
+     */
+    fun recentForBackend(maxMessages: Int = 20, maxChars: Int = 12_000, maxCharsPerMessage: Int = 1_500): List<LocalConversationEntry> {
+        val out = ArrayDeque<LocalConversationEntry>()
+        var total = 0
+        for (entry in conversation.takeLast(maxMessages).asReversed()) {
+            val text = if (entry.text.length > maxCharsPerMessage) entry.text.take(maxCharsPerMessage) + "…" else entry.text
+            if (out.isNotEmpty() && total + text.length > maxChars) break
+            out.addFirst(if (text === entry.text) entry else entry.copy(text = text))
+            total += text.length
+        }
+        return out.toList()
+    }
+
     fun lastInteractionAt(): Long? = conversation.lastOrNull()?.timestamp
 
     fun toBackendContext(): JSONObject = JSONObject().apply {
@@ -144,7 +160,7 @@ data class LocalMe2Memory(
         preferredName?.let { put("preferredName", it) }
         put("updatedAt", updatedAt)
         put("recentConversation", JSONArray().apply {
-            conversation.takeLast(20).forEach { entry ->
+            recentForBackend().forEach { entry ->
                 put(JSONObject().apply {
                     put("role", entry.role)
                     put("text", entry.text)
@@ -269,12 +285,26 @@ class LocalMemoryStore(context: Context) {
 
     fun observe(userId: String) = dao.observeByUserId(userId)
 
+    private val mainChat = MainChatStore(appContext)
+
     fun load(userId: String): LocalMe2Memory {
-        val record = dao.findByUserId(userId) ?: return LocalMe2Memory(userId = userId)
-        return localVault.decrypt(record.ivBase64, record.payloadBase64)
-            ?.let { LocalMe2Memory.fromJson(JSONObject(it)) }
-            ?.copy(userId = userId)
-            ?: LocalMe2Memory(userId = userId)
+        val record = dao.findByUserId(userId)
+        val memory = if (record == null) LocalMe2Memory(userId = userId) else {
+            localVault.decrypt(record.ivBase64, record.payloadBase64)
+                ?.let { LocalMe2Memory.fromJson(JSONObject(it)) }
+                ?.copy(userId = userId)
+                ?: LocalMe2Memory(userId = userId)
+        }
+        // Respaldo cifrado del chat principal: si la base local perdió la conversación (o quedó más vieja que el
+        // respaldo), se recupera desde ahí, así el chat y el historial que se manda al modelo sobreviven al cierre.
+        val backup = runCatching { mainChat.load(userId) }.getOrNull() ?: return memory
+        val lastLocal = memory.conversation.lastOrNull()?.timestamp ?: 0L
+        val lastBackup = backup.conversation.lastOrNull()?.timestamp ?: 0L
+        if (backup.conversation.isEmpty() || lastBackup <= lastLocal) return memory
+        return memory.copy(
+            conversation = backup.conversation.takeLast(MainChatStore.MAX).toMutableList(),
+            hiddenConversationThrough = maxOf(memory.hiddenConversationThrough, backup.hiddenThrough)
+        )
     }
 
     fun save(memory: LocalMe2Memory) {
@@ -291,6 +321,9 @@ class LocalMemoryStore(context: Context) {
                 )
             )
         }
+        if (updated.conversation.isNotEmpty()) {
+            runCatching { mainChat.save(updated.userId, updated.conversation, updated.hiddenConversationThrough) }
+        }
     }
 
     fun replace(memory: LocalMe2Memory) = save(memory)
@@ -300,6 +333,7 @@ class LocalMemoryStore(context: Context) {
         if (!isEffectivelyEmpty(toUserId)) return
         val sourceMemory = load(fromUserId)
         if (isEffectivelyEmpty(fromUserId)) return
+        runCatching { mainChat.migrateUser(fromUserId, toUserId) }
         save(sourceMemory.copy(userId = toUserId))
         dao.deleteByUserId(fromUserId)
     }

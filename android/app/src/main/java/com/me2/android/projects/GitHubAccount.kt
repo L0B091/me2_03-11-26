@@ -130,6 +130,131 @@ object GitHubAccount {
         return if (code in 200..299) body else null
     }
 
+    // ---------------- conexión manual con Personal Access Token ----------------
+
+    sealed class Manual {
+        data class Ok(val login: String) : Manual()
+        data class Error(val motivo: String) : Manual()
+    }
+
+    /** Valida el token pegado con GET /user y, si es válido, lo guarda cifrado igual que el del Device Flow. */
+    fun conectarManual(c: Context, tokenPegado: String): Manual {
+        val t = tokenPegado.trim()
+        if (t.isEmpty()) return Manual.Error("Pegá tu token de GitHub.")
+        if (t.any { it.isWhitespace() }) return Manual.Error("El token no puede tener espacios. Copialo completo desde GitHub.")
+        val (code, body) = try { api(t, "/user") } catch (e: Exception) {
+            return Manual.Error("No pude comunicarme con GitHub. Revisá tu conexión a internet.")
+        }
+        if (code == 401) return Manual.Error("GitHub rechazó el token (401): es inválido, venció o fue revocado.")
+        if (code == 403) return Manual.Error("GitHub no permitió el acceso (403). Revisá los permisos del token.")
+        if (code !in 200..299) return Manual.Error("GitHub respondió " + code + ". Probá de nuevo en un momento.")
+        val login = runCatching { JSONObject(body).optString("login") }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return Manual.Error("GitHub no devolvió el usuario del token.")
+        prefs(c).edit().putString(KEY_TOKEN, t).putString(KEY_LOGIN, login).commit()
+        return Manual.Ok(login)
+    }
+
+    // ---------------- archivos del repositorio (Contents API) ----------------
+
+    class GhError(val code: Int, mensaje: String) : Exception(mensaje)
+
+    data class Entrada(val nombre: String, val ruta: String, val esCarpeta: Boolean, val tamano: Long)
+    data class Archivo(val ruta: String, val texto: String?, val sha: String, val tamano: Long)
+
+    fun mensajeError(e: Throwable): String = when ((e as? GhError)?.code) {
+        401 -> "GitHub rechazó el token (401): venció o fue revocado. Volvé a conectar GitHub."
+        403 -> "Sin permiso en GitHub (403): el token necesita permiso 'repo' (clásico) o Contents: Read and write, o se alcanzó el límite de uso."
+        404 -> "No encontrado en GitHub (404): el repositorio, la rama o el archivo no existe, o el token no tiene acceso."
+        409 -> "Conflicto en GitHub (409): el archivo cambió en el repositorio o está vacío. Actualizá y probá de nuevo."
+        422 -> "GitHub no aceptó el cambio (422). Revisá la ruta y el contenido."
+        null -> "No pude comunicarme con GitHub. Revisá tu conexión a internet."
+        else -> "GitHub respondió " + (e as GhError).code + ". Probá de nuevo en un momento."
+    }
+
+    private fun repoOk(repo: String) { if (!Regex("^[\\w.-]+/[\\w.-]+$").matches(repo)) throw GhError(404, "repo") }
+    private fun encRuta(ruta: String) = ruta.trim('/').split('/').filter { it.isNotEmpty() }.joinToString("/") { enc(it) }
+
+    private fun pedir(c: Context, method: String, path: String, json: JSONObject? = null): Pair<Int, String> {
+        val t = token(c) ?: throw GhError(401, "sin token")
+        val conn = (URL("https://api.github.com" + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "ME2-Android")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Authorization", "Bearer " + t)
+            if (json != null) { doOutput = true; setRequestProperty("Content-Type", "application/json") }
+        }
+        try {
+            if (json != null) conn.outputStream.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return code to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun exigir(r: Pair<Int, String>): String {
+        if (r.first !in 200..299) throw GhError(r.first, "github")
+        return r.second
+    }
+
+    fun ramaPorDefecto(c: Context, repo: String): String {
+        repoOk(repo)
+        return JSONObject(exigir(pedir(c, "GET", "/repos/" + repo))).optString("default_branch").ifBlank { "main" }
+    }
+
+    /** Lista una carpeta ("" = raíz) en la rama por defecto. Carpetas primero, luego por nombre. */
+    fun listarCarpeta(c: Context, repo: String, ruta: String): List<Entrada> {
+        repoOk(repo)
+        val body = exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta)))
+        val arr = runCatching { JSONArray(body) }.getOrElse { throw GhError(422, "no es carpeta") }
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let {
+                Entrada(it.optString("name"), it.optString("path"), it.optString("type") == "dir", it.optLong("size"))
+            }
+        }.sortedWith(compareByDescending<Entrada> { it.esCarpeta }.thenBy { it.nombre.lowercase() })
+    }
+
+    /** Lee un archivo. texto == null si es binario o demasiado grande para mostrarlo. */
+    fun leerArchivoRepo(c: Context, repo: String, ruta: String): Archivo {
+        repoOk(repo)
+        val o = JSONObject(exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta))))
+        if (o.optString("type") != "file") throw GhError(422, "no es archivo")
+        val tam = o.optLong("size")
+        var b64 = o.optString("content")
+        if (b64.isBlank() && tam > 0 && o.optString("download_url").isNotBlank() && tam <= 1_000_000) {
+            // Archivos de más de 1 MB no traen contenido inline; entre 1 MB no aplica, GitHub omite >1MB.
+        }
+        val bytes = runCatching { android.util.Base64.decode(b64.replace("\n", ""), android.util.Base64.DEFAULT) }.getOrNull()
+        val texto = if (bytes == null || tam > 900_000 || bytes.any { it == 0.toByte() }) null else String(bytes, Charsets.UTF_8)
+        return Archivo(o.optString("path").ifBlank { ruta }, texto, o.optString("sha"), tam)
+    }
+
+    /** sha actual del archivo, o null si no existe (para crear). */
+    fun shaArchivo(c: Context, repo: String, ruta: String): String? = try {
+        leerArchivoRepo(c, repo, ruta).sha
+    } catch (e: GhError) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** Crea o actualiza un archivo con un commit en la rama por defecto. Devuelve la URL del commit. */
+    fun guardarArchivo(c: Context, repo: String, ruta: String, texto: String, mensaje: String, sha: String?): String {
+        repoOk(repo)
+        val limpia = ruta.trim().trim('/')
+        if (limpia.isBlank() || limpia.split('/').any { it == ".." }) throw GhError(422, "ruta")
+        val rama = ramaPorDefecto(c, repo)
+        val body = JSONObject()
+            .put("message", mensaje.ifBlank { (if (sha == null) "Crear " else "Actualizar ") + limpia + " desde ME2" })
+            .put("content", android.util.Base64.encodeToString(texto.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
+            .put("branch", rama)
+        if (sha != null) body.put("sha", sha)
+        val resp = JSONObject(exigir(pedir(c, "PUT", "/repos/" + repo + "/contents/" + encRuta(limpia), body)))
+        return resp.optJSONObject("commit")?.optString("html_url").orEmpty()
+    }
+
     private fun api(token: String, path: String, accept: String = "application/vnd.github+json") =
         http("GET", "https://api.github.com" + path, token = token, accept = accept)
 

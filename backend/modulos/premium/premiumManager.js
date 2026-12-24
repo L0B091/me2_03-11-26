@@ -5,6 +5,10 @@ import usuariosMemoria from "../../memoria/usuariosMemoria.js";
 const NAMESPACE = "premium";
 const PREMIUM_DIAS = 30;
 
+export function todoGratisHabilitado() {
+  return String(process.env.ME2_ALL_FEATURES_FREE ?? "true").trim().toLowerCase() !== "false";
+}
+
 function premiumBetaHabilitado() {
   // Pausado para pruebas: solo free, salvo BETA_PREMIUM_DEFAULT=true explícito.
   const env = String(process.env.BETA_PREMIUM_DEFAULT || "").trim().toLowerCase();
@@ -78,7 +82,9 @@ function obtenerEstado(userId) {
   const registro = obtenerRegistro(userId);
   const premiumHastaMs = registro.premiumHasta ? new Date(registro.premiumHasta).getTime() : 0;
   const premiumRealActivo = premiumHastaMs > Date.now();
-  const premiumActivo = premiumRealActivo || premiumBetaHabilitado();
+  // Premium apagado temporalmente (ME2_ALL_FEATURES_FREE, por defecto true): todas las funciones para todos.
+  // ME2_ALL_FEATURES_FREE=false restaura el gating Premium.
+  const premiumActivo = premiumRealActivo || premiumBetaHabilitado() || todoGratisHabilitado();
   const premiumHasta = premiumRealActivo
     ? registro.premiumHasta
     : premiumActivo
@@ -244,6 +250,7 @@ export function lineaAvisoRenovacion(aviso) {
 }
 
 export default {
+  todoGratisHabilitado,
   PLAN,
   ALCANCE_PREMIUM,
   explicarPlan,

@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity() {
             .ifEmpty { clipCatalog.listByMood(ClipCatalog.MOOD_PRESENTACION) }
 
     private fun mediaPermisos(): MediaPermisos {
-        val premium = ::currentSession.isInitialized && currentSession.isPremium
+        val premium = ::currentSession.isInitialized && currentSession.accesoPremium
         return MediaPermisos(premium = premium, adulto = premium && adultUnlockedNow)
     }
 

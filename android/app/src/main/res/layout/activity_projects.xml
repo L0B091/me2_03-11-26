@@ -47,6 +47,16 @@
             android:visibility="gone" />
 
 
+    <TextView
+        android:id="@+id/projectsStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="6dp"
+        android:text="… Conexión   … Internet"
+        android:textColor="@color/me2_text_secondary"
+        android:textSize="11sp" />
+
     <!-- Free: upsell limpio (Proyectos es Premium, igual que «Proyectos de programación»). -->
     <LinearLayout
         android:id="@+id/projectsUpsell"
@@ -119,6 +129,20 @@
                 android:paddingEnd="14dp"
                 android:paddingBottom="8dp"
                 android:text="CONECTAR GITHUB"
+                android:textColor="@color/me2_accent"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/githubManualButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_widget_accent_pill"
+                android:paddingStart="14dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="8dp"
+                android:text="CONECTAR GITHUB MANUALMENTE"
                 android:textColor="@color/me2_accent"
                 android:textSize="11sp" />
         </LinearLayout>

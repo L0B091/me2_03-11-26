@@ -124,6 +124,8 @@ android {
         // Login con Google en la pantalla de inicio. Apagado por defecto (pedido de Emanuel): sesión local por dispositivo.
         buildConfigField("boolean", "ME2_GOOGLE_LOGIN_ENABLED", googleLoginEnabled.toString())
         buildConfigField("boolean", "DEMO_LOGIN_ENABLED", "false")
+        // Premium apagado temporalmente: todas las funciones habilitadas para todos (salvo video). ME2_ALL_FEATURES_FREE=false lo restaura.
+        buildConfigField("boolean", "ME2_ALL_FEATURES_FREE", (!firstNonBlank(System.getenv("ME2_ALL_FEATURES_FREE"), findProperty("ME2_ALL_FEATURES_FREE") as String?, localProps.getProperty("ME2_ALL_FEATURES_FREE")).equals("false", ignoreCase = true)).toString())
     }
 
     buildTypes {

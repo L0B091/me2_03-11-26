@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const backendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "me2-test-data-"));
-const env = { ...process.env, ME2_DATA_DIR: dataDir };
+// Los tests verifican el gating Premium real: se corre con las funciones gratis apagadas.
+const env = { ...process.env, ME2_DATA_DIR: dataDir, ME2_ALL_FEATURES_FREE: "false" };
 const SENSIBLES = /^(MERCADO_PAGO_|GROQ_|DOLPHIN_|OLLAMA_|GOOGLE_CLIENT_SECRET$|BACKEND_PUBLIC_URL$|NODE_ENV$)/;
 for (const k of Object.keys(env)) if (SENSIBLES.test(k)) delete env[k];
 

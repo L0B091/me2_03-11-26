@@ -43,6 +43,7 @@ class ProjectsActivity : AppCompatActivity() {
         binding.projectsBack.setOnClickListener { finish() }
         binding.newProjectButton.setOnClickListener { dialogProyecto(null) }
         binding.githubButton.setOnClickListener { onGithubButton() }
+        binding.githubManualButton.setOnClickListener { dialogGithubManual() }
         binding.githubDisconnectButton.setOnClickListener { GitHubAccount.desconectar(this); repos = emptyList(); renderGithub() }
         binding.projectsList.layoutManager = LinearLayoutManager(this)
     }
@@ -51,10 +52,11 @@ class ProjectsActivity : AppCompatActivity() {
         super.onResume()
         session = SessionStorage(this).loadUser()
         val s = session ?: run { finish(); return }
-        val premium = s.isPremium
+        val premium = s.accesoPremium
         binding.projectsUpsell.visibility = if (premium) View.GONE else View.VISIBLE
         binding.projectsContent.visibility = if (premium) View.VISIBLE else View.GONE
         if (premium) { renderList(); renderGithub() }
+        refrescarEstado()
     }
 
     override fun onDestroy() {
@@ -84,9 +86,10 @@ class ProjectsActivity : AppCompatActivity() {
             if (repos.isEmpty()) thread { repos = runCatching { GitHubAccount.listarRepos(this) }.getOrDefault(emptyList()) }
             return
         }
+        binding.githubManualButton.visibility = View.VISIBLE
         if (!GitHubAccount.configurado) {
-            binding.githubBannerTitle.text = "GitHub todavía no está configurado"
-            binding.githubStatus.text = "Cuando ME2 tenga configurado el acceso a GitHub vas a poder conectar tu cuenta desde acá."
+            binding.githubBannerTitle.text = "Conectá tu cuenta de GitHub"
+            binding.githubStatus.text = "Agregá tu cuenta de GitHub con un token personal desde «Conectar GitHub manualmente»."
             binding.githubButton.visibility = View.GONE
         } else {
             binding.githubBannerTitle.text = "Conectá tu cuenta de GitHub"
@@ -148,6 +151,82 @@ class ProjectsActivity : AppCompatActivity() {
             polling = false
         }
     }
+
+
+    /** Conexión manual: el usuario pega un Personal Access Token; se valida con GET /user y se guarda cifrado. */
+    private fun dialogGithubManual() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        box.addView(TextView(this).apply {
+            text = "Creá un token en GitHub > Settings > Developer settings > Personal access tokens. " +
+                "Necesita el permiso «repo» (token clásico) o «Contents: Read and write» (token fine-grained). " +
+                "Queda guardado cifrado solo en este teléfono."
+            textSize = 12f
+        })
+        val campo = EditText(this).apply {
+            hint = "Token de GitHub"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            box.addView(this)
+        }
+        val estado = TextView(this).apply { textSize = 12f; box.addView(this) }
+        val dialog = AlertDialog.Builder(this).setTitle("Conectar GitHub manualmente").setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Conectar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val token = campo.text?.toString().orEmpty()
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                estado.text = "Verificando token…"
+                thread(name = "me2-github-manual") {
+                    val r = GitHubAccount.conectarManual(this, token)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                        when (r) {
+                            is GitHubAccount.Manual.Ok -> {
+                                campo.text?.clear()
+                                dialog.dismiss()
+                                repos = emptyList()
+                                renderGithub()
+                                Toast.makeText(this, "GitHub conectado: @" + r.login, Toast.LENGTH_SHORT).show()
+                            }
+                            is GitHubAccount.Manual.Error -> estado.text = r.motivo
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    /** «✓/✗ Conexión» (backend de la PC, /health) y «✓/✗ Internet» (el teléfono llega a internet). */
+    private fun refrescarEstado() {
+        binding.projectsStatus.text = "… Conexión   … Internet"
+        thread(name = "me2-projects-status") {
+            val conexion = alcanzaBackend()
+            val internet = alcanzaInternet()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.projectsStatus.text = (if (conexion) "✓" else "✗") + " Conexión   " + (if (internet) "✓" else "✗") + " Internet"
+            }
+        }
+    }
+
+    private fun alcanza(url: String): Boolean = runCatching {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 5_000; readTimeout = 5_000; useCaches = false
+        }
+        try { conn.responseCode in 200..499 } finally { conn.disconnect() }
+    }.getOrDefault(false)
+
+    private fun alcanzaBackend(): Boolean {
+        val base = com.me2.android.config.ApiConfig.backendBaseUrl.trimEnd('/')
+        return base.isNotBlank() && alcanza(base + "/health")
+    }
+
+    private fun alcanzaInternet(): Boolean = alcanza("https://api.github.com/")
 
     /** Crear (existente == null) o editar/borrar un proyecto. */
     private fun dialogProyecto(existente: Me2Project?) {
@@ -229,6 +308,7 @@ class ProjectsActivity : AppCompatActivity() {
     @Suppress("unused") private val unusedColor = Color.TRANSPARENT
 
     private val reachabilityListener: (Boolean) -> Unit = { ok ->
+        if (!isDestroyed) refrescarEstado()
         if (!isDestroyed) binding.offlineBanner.visibility = if (ok) android.view.View.GONE else android.view.View.VISIBLE
     }
 

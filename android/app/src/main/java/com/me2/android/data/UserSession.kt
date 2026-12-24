@@ -13,6 +13,10 @@ data class UserSession(
     val isPremium: Boolean
         get() = premiumUntilMillis > com.me2.android.time.Me2Clock.now()
 
+    /** Acceso a funciones Premium: Premium real, o todo habilitado mientras el gating está apagado (ME2_ALL_FEATURES_FREE). */
+    val accesoPremium: Boolean
+        get() = com.me2.android.BuildConfig.ME2_ALL_FEATURES_FREE || isPremium
+
     /** Temporary aesthetic-preview session (no Google / backend token). */
     val isDemo: Boolean
         get() = id == DEMO_USER_ID
