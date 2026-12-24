@@ -20,6 +20,7 @@ import adultMode from "../modulos/premium/adultMode.js";
 import flujoPremium from "../modulos/premium/flujoPremium.js";
 import premiumLocal from "../modulos/premium/premiumLocal.js";
 import proyectosChat from "../modulos/premium/proyectosChat.js";
+import busquedaWeb from "../herramientas/busquedaWeb.js";
 import backupManager from "../modulos/premium/backupManager.js";
 import selectorMedia from "../modulos/media/selectorMedia.js";
 import reaccionAudiovisual from "../modulos/media/reaccionAudiovisual.js";
@@ -455,6 +456,13 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   // [GUARDIA] anti prompt-injection: el texto del usuario no cambia estado ni dispara acciones (ya decididas arriba).
   const inyeccion = guardia.detectarIntentoInyeccion(mensajeUsuario);
   if (inyeccion.sospechoso) extra.push(guardia.AVISO_INYECCION);
+
+  // [BÚSQUEDA WEB] información externa/actual (links, precios, compras, noticias…): búsqueda sin API key, tope ~8 s, nunca rompe el chat.
+  try {
+    extra.push(...await busquedaWeb.contextoBusquedaWeb(mensajeUsuario));
+  } catch (error) {
+    console.error("[busquedaWeb] error:", error?.message || error);
+  }
 
   // [OPENCODE BRIDGE] capa agéntica local (opcional): solo cuando el usuario pide trabajar sobre repos/código en su PC.
   let bridgeResultado = null;
