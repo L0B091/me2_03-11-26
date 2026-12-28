@@ -3,6 +3,7 @@
 import fs from "fs";
 import path from "path";
 import { DATA_DIR } from "../utils/dataDir.js";
+import { writeFileAtomic, apartarCorrupto } from "../utils/atomicWrite.js";
 
 // Relativo a backend/ (no al cwd) para que el historial sobreviva reinicios desde cualquier directorio.
 const rutaBase = path.join(DATA_DIR, "historial");
@@ -58,7 +59,9 @@ function registrarMensaje(
           historial = datos;
         }
       }
-    } catch {
+    } catch (error) {
+      // JSON dañado: se aparta para no pisarlo en silencio con un historial nuevo.
+      apartarCorrupto(ruta, error.message);
       historial = [];
     }
   }
@@ -77,7 +80,7 @@ function registrarMensaje(
   }
 
   try {
-    fs.writeFileSync(
+    writeFileAtomic(
       ruta,
       JSON.stringify(historial, null, 2),
       "utf-8"
@@ -126,7 +129,9 @@ function obtenerHistorial(
     }
 
     return historial.slice(-cantidad);
-  } catch {
+  } catch (error) {
+    if (error instanceof SyntaxError) apartarCorrupto(ruta, error.message);
+    else console.error("[historialConversacion] Error leyendo historial:", error.message);
     return [];
   }
 }
@@ -230,7 +235,7 @@ function anotarReaccion(usuarioId, emoji) {
     for (let i = historial.length - 1; i >= 0; i--) {
       if (historial[i].tipo === "usuario") {
         historial[i].reaccion = emoji;
-        fs.writeFileSync(ruta, JSON.stringify(historial, null, 2), "utf-8");
+        writeFileAtomic(ruta, JSON.stringify(historial, null, 2), "utf-8");
         return historial[i];
       }
     }

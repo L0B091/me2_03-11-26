@@ -78,7 +78,12 @@ export function _setGeocodificar(fn) { geocodificarImpl = typeof fn === "functio
 async function hechosParaMemoriaLocal(mensaje, memoriaLocal) {
   const geo = geocodificarImpl;
   const ex = memoriaConversacional.extraerHechos(mensaje);
-  const delta = { gustos: listaTextos(ex.gustos), disgustos: listaTextos(ex.disgustos), ubicacion: null };
+  const delta = { gustos: listaTextos(ex.gustos), disgustos: listaTextos(ex.disgustos), ubicacion: null, notas: [] };
+  // Hechos explícitos (nombre, "recordá que...", familia, trabajo, sueño) y ciudad: el teléfono es la memoria
+  // primaria, así que se le devuelven como notas para que los guarde y los reenvíe en los próximos turnos.
+  if (ex.nombre) delta.notas.push({ categoria: "nombre", texto: `El usuario se llama ${ex.nombre}` });
+  if (ex.ciudad) delta.notas.push({ categoria: "ciudad", texto: `Vive en ${ex.ciudad}` });
+  for (const h of ex.hechos || []) if (h) delta.notas.push({ categoria: "hecho", texto: String(h) });
   const actual = memoriaLocal?.ubicacion;
   if (ex.ciudad && (!actual?.ciudad || actual.ciudad.toLowerCase() !== ex.ciudad.toLowerCase())) {
     try {
@@ -450,7 +455,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     const fecha = new Date(contexto.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: process.env.ME2_TZ || "America/Argentina/Buenos_Aires" });
     const nota = `Cómo durmió (${fecha}): ${guardia.datoDeUsuario(mensajeUsuario, 200)}`;
     if (!persistirEnServidor) {
-      memoriaLocalDelta = { gustos: [], disgustos: [], ubicacion: null, ...(memoriaLocalDelta || {}), notas: [{ categoria: "sueno", texto: nota }] };
+      memoriaLocalDelta = { gustos: [], disgustos: [], ubicacion: null, ...(memoriaLocalDelta || {}), notas: [...(memoriaLocalDelta?.notas || []).filter(n => !/^sueño:/i.test(String(n?.texto || ""))), { categoria: "sueno", texto: nota }] };
     } else if (userId !== "anonimo") {
       const actual = memoriaConversacional.obtener(userId);
       memoriaConversacional.actualizarCampos(userId, { hechos: [...(actual.hechos || []), `${nota} (dicho el ${fecha})`].slice(-50) });

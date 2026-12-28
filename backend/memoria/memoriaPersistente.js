@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { DATA_DIR } from "../utils/dataDir.js";
+import { writeFileAtomic, apartarCorrupto } from "../utils/atomicWrite.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +83,7 @@ function obtener(usuarioId) {
       { usuarioId },
       error
     );
+    if (error instanceof SyntaxError) apartarCorrupto(ruta, error.message);
 
     return [];
   }
@@ -106,7 +108,7 @@ function guardar(usuarioId, memoria) {
 
     datos = datos.slice(-MAX_ELEMENTOS);
 
-    fs.writeFileSync(
+    writeFileAtomic(
       ruta,
       JSON.stringify(datos, null, 2),
       "utf8"

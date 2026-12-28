@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { DATA_DIR } from "./dataDir.js";
+import { writeFileAtomic, apartarCorrupto } from "./atomicWrite.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,27 +21,33 @@ function ensureUserFile(namespace, userId, defaultData = []) {
   const dir = ensureDir(namespace);
   const filePath = path.join(dir, `${sanitizeId(userId)}.json`);
   if (!fs.existsSync(filePath)) {
-    fs.writeFileSync(filePath, JSON.stringify(defaultData, null, 2), "utf8");
+    writeFileAtomic(filePath, JSON.stringify(defaultData, null, 2), "utf8");
   }
   return filePath;
 }
 
 function readUserData(namespace, userId, defaultData = []) {
   const filePath = ensureUserFile(namespace, userId, defaultData);
+  let raw;
   try {
-    const raw = fs.readFileSync(filePath, "utf8").trim();
-    if (!raw) {
-      return structuredClone(defaultData);
-    }
+    raw = fs.readFileSync(filePath, "utf8").trim();
+  } catch (error) {
+    // Error de lectura (permisos, EIO): no se toca el archivo para no perder datos.
+    console.error(`[jsonStorage] no se pudo leer ${filePath}:`, error.message);
+    return structuredClone(defaultData);
+  }
+  if (!raw) return structuredClone(defaultData);
+  try {
     return JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    apartarCorrupto(filePath, error.message);
     return structuredClone(defaultData);
   }
 }
 
 function writeUserData(namespace, userId, data) {
   const filePath = ensureUserFile(namespace, userId, Array.isArray(data) ? [] : {});
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  writeFileAtomic(filePath, JSON.stringify(data, null, 2), "utf8");
   return filePath;
 }
 
@@ -48,12 +55,20 @@ function readGlobalData(namespace, key, defaultData = {}) {
   const dir = ensureDir(namespace);
   const filePath = path.join(dir, `${sanitizeId(key)}.json`);
   if (!fs.existsSync(filePath)) {
-    fs.writeFileSync(filePath, JSON.stringify(defaultData, null, 2), "utf8");
+    writeFileAtomic(filePath, JSON.stringify(defaultData, null, 2), "utf8");
   }
+  let raw;
   try {
-    const raw = fs.readFileSync(filePath, "utf8").trim();
-    return raw ? JSON.parse(raw) : structuredClone(defaultData);
-  } catch {
+    raw = fs.readFileSync(filePath, "utf8").trim();
+  } catch (error) {
+    console.error(`[jsonStorage] no se pudo leer ${filePath}:`, error.message);
+    return structuredClone(defaultData);
+  }
+  if (!raw) return structuredClone(defaultData);
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    apartarCorrupto(filePath, error.message);
     return structuredClone(defaultData);
   }
 }
@@ -61,7 +76,7 @@ function readGlobalData(namespace, key, defaultData = {}) {
 function writeGlobalData(namespace, key, data) {
   const dir = ensureDir(namespace);
   const filePath = path.join(dir, `${sanitizeId(key)}.json`);
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  writeFileAtomic(filePath, JSON.stringify(data, null, 2), "utf8");
   return filePath;
 }
 
