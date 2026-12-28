@@ -146,7 +146,8 @@ test("generarImagen responde aviso amigable cuando ComfyUI no está activo", asy
     });
     assert.equal(r.ok, false);
     assert.equal(r.unavailable, true);
-    assert.match(r.mensaje, /ComfyUI/i);
+    assert.match(r.mensaje, /generador local/i);
+    assert.doesNotMatch(r.mensaje, /ComfyUI/i);
   } finally {
     if (prevApi !== undefined) process.env.ME2_IMAGE_API_URL = prevApi;
   }

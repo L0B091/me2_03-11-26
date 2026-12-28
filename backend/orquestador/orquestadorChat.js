@@ -600,7 +600,12 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
   let imagenGenerada = null;
   const imagenesEntrada = Array.isArray(contexto.imagenes) ? contexto.imagenes : [];
-  const pedidoGeneracion = !proyectoTurno && !imagenesEntrada.length ? imagenesChat.detectarPedidoGeneracionImagen(mensajeUsuario) : null;
+  // Video (txt2vid / img2vid) solo en desarrollo: ME2_COMFY_VIDEO_ENABLED=false lo apaga en producción.
+  const videoHabilitado = imagenesChat.videoComfyHabilitado();
+  const pedidoVideo = !proyectoTurno && videoHabilitado
+    ? imagenesChat.detectarPedidoVideo(mensajeUsuario, { tieneImagen: imagenesEntrada.length > 0 })
+    : null;
+  const pedidoGeneracion = !proyectoTurno && !imagenesEntrada.length && !pedidoVideo ? imagenesChat.detectarPedidoGeneracionImagen(mensajeUsuario) : null;
   if (proyectoTurno && premium.premiumActivo && dolphinClient.estaConfigurado()) {
     try {
       equipoResultado = await equipoAgentes.ejecutarEquipoProyecto({
@@ -628,6 +633,21 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     // sin una segunda pasada por el modelo del chat, que la ignoraba y negaba el acceso a la PC/GitHub.
     respuesta = bridgeResultado.textoDirecto;
     debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_" + bridgeResultado.estado, bridgeJobId: bridgeResultado.jobId || null };
+  } else if (pedidoVideo) {
+    const rg = await imagenesChat.generarVideo(pedidoVideo.prompt, { userId, inputImage: imagenesEntrada[0] || null });
+    if (rg.ok) {
+      imagenGenerada = rg;
+      respuesta = rg.mediaTipo === "video"
+        ? `Listo, acá tenés el video que pediste: «${pedidoVideo.prompt}».`
+        : `Listo, acá tenés la imagen que pediste: «${pedidoVideo.prompt}».`;
+      if (rg.mediaTipo === "video" && !rg.gifUrl && rg.videoUrl) {
+        respuesta += ` Lo guardé en tu PC y podés abrirlo desde ${rg.videoUrl}.`;
+      }
+      debugLLM = { ...debugLLM, used: true, reason: "video_gen_" + rg.provider };
+    } else {
+      respuesta = rg.mensaje;
+      debugLLM = { ...debugLLM, used: false, reason: rg.limiteAlcanzado ? "video_gen_limit" : "video_gen_unavailable" };
+    }
   } else if (!proyectoTurno && imagenesEntrada.length > 0) {
     const rv = await imagenesChat.consultarVision(mensajes, imagenesEntrada, { userId });
     respuesta = rv.respuesta;
@@ -786,8 +806,11 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     imagenBase64: imagenGenerada?.imagenBase64 || null,
     imagenMimeType: imagenGenerada?.mimeType || null,
     imagenPrompt: imagenGenerada?.prompt || null,
-    gifUrl,
-    gifCategoria,
+    gifUrl: imagenGenerada?.gifUrl || gifUrl,
+    gifCategoria: imagenGenerada?.gifUrl ? "general" : gifCategoria,
+    mediaUrl: imagenGenerada ? (imagenGenerada.mediaUrl || imagenGenerada.imagenUrl || null) : null,
+    mediaTipo: imagenGenerada ? (imagenGenerada.mediaTipo || "image") : null,
+    videoUrl: imagenGenerada?.videoUrl || null,
     reaccion: reaccion ? { emoji: reaccion.emoji } : null,
     flujoPremium: { estado: flujo.estado, evento: flujo.evento },
     premium,

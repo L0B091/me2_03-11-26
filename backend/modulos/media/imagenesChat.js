@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import comfyui from "./comfyui.js";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -205,20 +206,6 @@ function guardarImagenGenerada(buffer, mimeType, outputDir = GENERATED_DIR_DEFAU
   return { filename, fullPath, imagenUrl: `/media/generated/${filename}` };
 }
 
-function construirWorkflowComfyUI(prompt) {
-  const checkpoint = String(process.env.ME2_COMFYUI_CHECKPOINT || "v1-5-pruned-emaonly.safetensors").trim();
-  const seed = Math.floor(Math.random() * 1_000_000_000);
-  return {
-    "3": { class_type: "KSampler", inputs: { seed, steps: 20, cfg: 7, sampler_name: "euler", scheduler: "normal", denoise: 1, model: ["4", 0], positive: ["6", 0], negative: ["7", 0], latent_image: ["5", 0] } },
-    "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: checkpoint } },
-    "5": { class_type: "EmptyLatentImage", inputs: { width: 512, height: 512, batch_size: 1 } },
-    "6": { class_type: "CLIPTextEncode", inputs: { text: prompt, clip: ["4", 1] } },
-    "7": { class_type: "CLIPTextEncode", inputs: { text: "blurry, low quality, distorted, watermark", clip: ["4", 1] } },
-    "8": { class_type: "VAEDecode", inputs: { samples: ["3", 0], vae: ["4", 2] } },
-    "9": { class_type: "SaveImage", inputs: { filename_prefix: "me2_gen", images: ["8", 0] } }
-  };
-}
-
 async function intentarApiImagenes(prompt, { fetchImpl, outputDir, timeoutMs }) {
   const apiUrl = String(process.env.ME2_IMAGE_API_URL || "").trim().replace(/\/+$/, "");
   if (!apiUrl) return null;
@@ -240,63 +227,29 @@ async function intentarApiImagenes(prompt, { fetchImpl, outputDir, timeoutMs }) 
   const buffer = Buffer.from(b64, "base64");
   const mimeType = "image/png";
   const saved = guardarImagenGenerada(buffer, mimeType, outputDir);
-  return { ok: true, provider: "image_api", ...saved, imagenBase64: b64, mimeType, prompt };
+  return { ok: true, provider: "image_api", mediaTipo: "image", ...saved, imagenBase64: b64, mimeType, prompt };
 }
 
-async function intentarComfyUI(prompt, { fetchImpl, outputDir, comfyUrl, pollIntervalMs, maxPolls, timeoutMs }) {
-  const base = String(comfyUrl || process.env.ME2_COMFYUI_URL || "http://127.0.0.1:8188").trim().replace(/\/+$/, "");
-  const resPrompt = await fetchImpl(`${base}/prompt`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: construirWorkflowComfyUI(prompt) }),
-    signal: AbortSignal.timeout(Math.min(timeoutMs, 8000))
-  });
-  if (!resPrompt.ok) throw new Error(`comfyui_http_${resPrompt.status}`);
-  const queued = await resPrompt.json();
-  const promptId = queued?.prompt_id;
-  if (!promptId) throw new Error("comfyui_sin_prompt_id");
-
-  let imgInfo = null;
-  for (let i = 0; i < maxPolls; i++) {
-    if (i > 0 && pollIntervalMs > 0) await new Promise(r => setTimeout(r, pollIntervalMs));
-    const resHist = await fetchImpl(`${base}/history/${encodeURIComponent(promptId)}`, {
-      method: "GET",
-      signal: AbortSignal.timeout(Math.min(timeoutMs, 8000))
-    });
-    if (!resHist.ok) continue;
-    const hist = await resHist.json();
-    const entry = hist?.[promptId];
-    const outputs = entry?.outputs || {};
-    for (const nodeOut of Object.values(outputs)) {
-      if (Array.isArray(nodeOut?.images) && nodeOut.images.length > 0) {
-        imgInfo = nodeOut.images[0];
-        break;
-      }
-    }
-    if (imgInfo) break;
-  }
-  if (!imgInfo?.filename) throw new Error("comfyui_timeout");
-
-  const qs = new URLSearchParams({
-    filename: imgInfo.filename,
-    subfolder: imgInfo.subfolder || "",
-    type: imgInfo.type || "output"
-  });
-  const resView = await fetchImpl(`${base}/view?${qs.toString()}`, {
-    method: "GET",
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  if (!resView.ok) throw new Error(`comfyui_view_http_${resView.status}`);
-  const arrayBuf = await resView.arrayBuffer();
-  const buffer = Buffer.from(arrayBuf);
-  const mimeType = String(resView.headers?.get?.("content-type") || "image/png").split(";")[0].trim() || "image/png";
-  const saved = guardarImagenGenerada(buffer, mimeType, outputDir);
-  return { ok: true, provider: "comfyui", ...saved, imagenBase64: buffer.toString("base64"), mimeType, prompt };
+function resultadoImagenComfy(out, prompt, outputDir) {
+  const saved = comfyui.guardarMedioGenerado(out.buffer, out.mimeType, out.origen, outputDir);
+  return {
+    ok: true,
+    provider: "comfyui",
+    mediaTipo: "image",
+    filename: saved.filename,
+    fullPath: saved.fullPath,
+    imagenUrl: saved.url,
+    imagenBase64: out.buffer.toString("base64"),
+    mimeType: out.mimeType,
+    prompt
+  };
 }
 
 /**
- * Genera una imagen con ComfyUI local o API OpenAI-compatible si está configurada.
- * Nunca crashea si ninguno está activo: devuelve un aviso claro en español.
+ * Genera una imagen para el chat.
+ * 1) ComfyUI local (modelo de la PC) si responde: es el generador principal.
+ * 2) Si ComfyUI está apagado o falla y hay ME2_IMAGE_API_URL, usa esa API.
+ * 3) Si nada está activo, aviso claro en español, sin romper el chat.
  */
 export async function generarImagen(prompt, opciones = {}) {
   const userId = opciones.userId || "anonimo";
@@ -311,56 +264,154 @@ export async function generarImagen(prompt, opciones = {}) {
   }
   const fetchImpl = opciones.fetchImpl || fetch;
   const outputDir = opciones.outputDir || process.env.ME2_GENERATED_MEDIA_DIR || GENERATED_DIR_DEFAULT;
-  const timeoutMs = Number(opciones.timeoutMs || process.env.ME2_IMAGE_GEN_TIMEOUT_MS || 45000);
   const pollIntervalMs = opciones.pollIntervalMs ?? 800;
-  const maxPolls = opciones.maxPolls ?? 30;
+  const timeoutImagen = Number(opciones.timeoutMs) > 0 ? Number(opciones.timeoutMs) : undefined;
 
-  // 1) Si hay API externa explícita configurada, se intenta primero
+  const rc = await comfyui.generateImageWithComfyUI(prompt, {
+    fetchImpl,
+    comfyUrl: opciones.comfyUrl,
+    pollIntervalMs,
+    timeoutMs: timeoutImagen,
+    intentarSinSondeo: true
+  });
+  if (rc.ok && rc.mediaTipo === "image") {
+    registrarUsoGeneracion(userId);
+    return resultadoImagenComfy(rc, prompt, outputDir);
+  }
+  if (rc.ok && rc.mediaTipo === "video") {
+    // Un workflow de imagen personalizado devolvió una animación: se entrega como video.
+    registrarUsoGeneracion(userId);
+    return resultadoVideoComfy(rc, prompt, outputDir);
+  }
+
   if (process.env.ME2_IMAGE_API_URL) {
     try {
+      const timeoutMs = timeoutImagen || Number(process.env.ME2_IMAGE_GEN_TIMEOUT_MS || 45000);
       const r = await intentarApiImagenes(prompt, { fetchImpl, outputDir, timeoutMs });
       if (r?.ok) {
         registrarUsoGeneracion(userId);
         return r;
       }
-    } catch { /* fallback a ComfyUI */ }
+    } catch { /* sin API disponible */ }
   }
 
-  // 2) ComfyUI local (por defecto http://127.0.0.1:8188)
-  try {
-    const r = await intentarComfyUI(prompt, {
-      fetchImpl,
-      outputDir,
-      comfyUrl: opciones.comfyUrl,
-      pollIntervalMs,
-      maxPolls,
-      timeoutMs
-    });
-    if (r?.ok) {
-      registrarUsoGeneracion(userId);
-      return r;
-    }
-  } catch { /* no disponible */ }
-
+  if (rc.offline) {
+    return {
+      ok: false,
+      unavailable: true,
+      prompt,
+      mensaje: "La generación de imágenes ya está lista en ME2, pero el generador local de tu PC no está activo ahora. Prendelo en la PC y volvé a pedirme la imagen acá en el chat."
+    };
+  }
   return {
     ok: false,
     unavailable: true,
     prompt,
-    mensaje: "La generación de imágenes ya está lista en ME2, pero todavía no encontré ComfyUI activo en tu PC (ni una API de imágenes configurada). Apenas prendas ComfyUI en la PC (puerto 8188), te genero la imagen directo acá en el chat."
+    reason: rc.reason,
+    mensaje: "El generador de imágenes de tu PC respondió, pero no pudo terminar esta imagen. Probá de nuevo en un momento o con otra descripción."
+  };
+}
+
+function resultadoVideoComfy(out, prompt, outputDir) {
+  const saved = comfyui.guardarMedioGenerado(out.buffer, out.mimeType, out.origen, outputDir);
+  const animadoInline = out.mimeType === "image/gif" || out.mimeType === "image/webp";
+  return {
+    ok: true,
+    provider: "comfyui",
+    mediaTipo: "video",
+    filename: saved.filename,
+    fullPath: saved.fullPath,
+    mediaUrl: saved.url,
+    videoUrl: saved.url,
+    // GIF / WebP animado: la app actual ya lo reproduce como burbuja GIF.
+    gifUrl: animadoInline ? saved.url : null,
+    mimeType: out.mimeType,
+    prompt
+  };
+}
+
+/**
+ * Genera un video (txt2vid, o img2vid si llega una imagen adjunta) con el workflow
+ * indicado en COMFYUI_VIDEO_WORKFLOW_PATH.
+ */
+export async function generarVideo(prompt, opciones = {}) {
+  const userId = opciones.userId || "anonimo";
+  const limite = verificarLimiteGeneracion(userId);
+  if (!limite.permitido) {
+    return { ok: false, limiteAlcanzado: true, prompt, mensaje: `Alcanzaste el límite diario de ${limite.limite} generaciones por hoy.` };
+  }
+  const outputDir = opciones.outputDir || process.env.ME2_GENERATED_MEDIA_DIR || GENERATED_DIR_DEFAULT;
+  let inputImage = null;
+  if (opciones.inputImage?.base64) {
+    inputImage = { buffer: Buffer.from(opciones.inputImage.base64, "base64"), mimeType: opciones.inputImage.mimeType || "image/png" };
+  } else if (opciones.inputImage?.buffer) {
+    inputImage = opciones.inputImage;
+  }
+  const rv = await comfyui.generateVideoWithComfyUI(prompt, {
+    fetchImpl: opciones.fetchImpl || fetch,
+    comfyUrl: opciones.comfyUrl,
+    pollIntervalMs: opciones.pollIntervalMs,
+    videoTimeoutMs: opciones.videoTimeoutMs,
+    inputImage,
+    intentarSinSondeo: true
+  });
+  if (rv.ok) {
+    registrarUsoGeneracion(userId);
+    if (rv.mediaTipo === "image") {
+      const img = resultadoImagenComfy(rv, prompt, outputDir);
+      return img;
+    }
+    return resultadoVideoComfy(rv, prompt, outputDir);
+  }
+  if (rv.deshabilitado) {
+    return { ok: false, deshabilitado: true, prompt, mensaje: "La generación de video no está disponible por ahora." };
+  }
+  if (rv.sinWorkflow) {
+    return {
+      ok: false,
+      unavailable: true,
+      prompt,
+      reason: rv.reason,
+      mensaje: "Puedo generar videos desde el chat, pero todavía falta indicarle a ME2 qué flujo de video usar en tu PC: exportá tu workflow de video en formato API y apuntá la variable COMFYUI_VIDEO_WORKFLOW_PATH del backend a ese archivo .json. Después volvé a pedirme el video."
+    };
+  }
+  if (rv.faltaImagen) {
+    return {
+      ok: false,
+      faltaImagen: true,
+      prompt,
+      mensaje: "Tu flujo de video anima una imagen. Adjuntá la imagen del personaje en el chat y pedime el video de nuevo."
+    };
+  }
+  if (rv.offline) {
+    return {
+      ok: false,
+      unavailable: true,
+      prompt,
+      mensaje: "El generador de video de tu PC no está activo ahora. Prendelo en la PC y volvé a pedirme el video acá en el chat."
+    };
+  }
+  return {
+    ok: false,
+    unavailable: true,
+    prompt,
+    reason: rv.reason,
+    mensaje: "El generador de video de tu PC respondió, pero no pudo terminar este video. Probá de nuevo en un momento o con otra descripción."
   };
 }
 
 /** Resuelve de forma segura un archivo generado en backend/media/generated/ (anti path traversal). */
 export function resolverArchivoGenerado(filename, outputDir = process.env.ME2_GENERATED_MEDIA_DIR || GENERATED_DIR_DEFAULT) {
   const nombre = String(filename || "");
-  if (!/^[a-zA-Z0-9_-]{4,120}\.(png|jpe?g|webp)$/i.test(nombre)) return null;
+  if (!/^[a-zA-Z0-9_-]{4,120}\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(nombre)) return null;
   if (path.basename(nombre) !== nombre || /[\\/\0]|\.\./.test(nombre)) return null;
   const base = path.resolve(outputDir);
   const ruta = path.resolve(base, nombre);
   if (!ruta.startsWith(base + path.sep)) return null;
   if (!fs.existsSync(ruta) || !fs.statSync(ruta).isFile()) return null;
   const ext = path.extname(nombre).toLowerCase();
-  const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+  const mimes = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
+  const mimeType = mimes[ext] || "image/png";
   return { ruta, mimeType, filename: nombre };
 }
 
@@ -371,6 +422,9 @@ export default {
   consultarVision,
   detectarPedidoGeneracionImagen,
   generarImagen,
+  generarVideo,
+  detectarPedidoVideo: comfyui.detectarPedidoVideo,
+  videoComfyHabilitado: comfyui.videoComfyHabilitado,
   resolverArchivoGenerado,
   verificarLimiteGeneracion
 };

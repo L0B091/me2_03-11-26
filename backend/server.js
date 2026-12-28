@@ -39,6 +39,7 @@ import datosUsuario from "./memoria/datosUsuario.js";
 import flujoPremium from "./modulos/premium/flujoPremium.js";
 import selectorMedia from "./modulos/media/selectorMedia.js";
 import imagenesChat from "./modulos/media/imagenesChat.js";
+import comfyui from "./modulos/media/comfyui.js";
 import gifsChat from "./modulos/media/gifsChat.js";
 import verificacionEdad from "./auth/verificacionEdad.js";
 import { headersSeguridad, corsEstricto, authPorDefecto, validarCuerpoChat, instalarRedaccionLogs, origenesPermitidos } from "./seguridad/http.js";
@@ -154,7 +155,8 @@ app.get("/health", healthRateLimit, handleAsync(async (req, res) => {
   const base = { ok: true, estado: "activo", timestamp: new Date().toISOString() };
   if (process.env.NODE_ENV !== "development") return res.status(200).json(base);
   const bridge = await opencodeBridge.verificarSalud(1500);
-  return res.status(200).json({ ...base, llm: dolphinClient.obtenerDiagnostico(), bridge, integrations: authStatus(), cors: origenesPermitidos() });
+  // Estado de configuración del generador local (solo lee variables de entorno, sin red: no bloquea /health).
+  return res.status(200).json({ ...base, llm: dolphinClient.obtenerDiagnostico(), bridge, integrations: authStatus(), cors: origenesPermitidos(), comfyui: comfyui.estadoComfyUI() });
 }));
 
 // Login local: deshabilitado salvo LOCAL_AUTH_ENABLED=true (dev). Google es el único método de producción.
@@ -676,6 +678,9 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     imagenMimeType: resultado?.imagenMimeType || null,
     imagenPrompt: resultado?.imagenPrompt || null,
     gifUrl: resultado?.gifUrl || null,
+    mediaUrl: resultado?.mediaUrl || null,
+    mediaTipo: resultado?.mediaTipo || null,
+    videoUrl: resultado?.videoUrl || null,
     gifCategoria: resultado?.gifCategoria || null,
     reaccion: resultado?.reaccion || null,
     expresion: resultado?.expresion || null,
