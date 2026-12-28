@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen"
+    android:orientation="vertical"
+    android:paddingStart="18dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/downloadsBack"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:text="‹"
+            android:textColor="@color/me2_accent"
+            android:textSize="26sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:letterSpacing="0.16"
+            android:text="DESCARGAS"
+            android:textColor="@color/me2_accent"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:letterSpacing="0.12"
+                android:text="EN ESTE TELÉFONO · DESCARGADOS"
+                android:textColor="@color/me2_accent"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/downloadsLocalEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Todavía no descargaste ningún APK."
+                android:textColor="@color/me2_text_muted"
+                android:textSize="11.5sp" />
+
+            <LinearLayout
+                android:id="@+id/downloadsLocalList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:letterSpacing="0.12"
+                android:text="DISPONIBLES EN GITHUB"
+                android:textColor="@color/me2_accent"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/downloadsRepoPicker"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_widget_card"
+                android:padding="12dp"
+                android:text="Elegí un repositorio ›"
+                android:textColor="@color/me2_text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/downloadsRemoteStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text=""
+                android:textColor="@color/me2_text_secondary"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/downloadsProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="#38BDF8"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/downloadsRemoteList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

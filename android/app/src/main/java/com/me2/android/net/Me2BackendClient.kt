@@ -231,6 +231,110 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
     /** userId autenticado según el backend (para corregir sesiones guardadas con el id de Google). */
     fun fetchAuthenticatedUserId(authToken: String): String? =
         Me2AuthContract.parseAuthMeUserId(request(method = "GET", path = "/api/auth/me", authToken = authToken))
+    data class DownloadableApk(
+        val id: Long,
+        val name: String,
+        val kind: String,
+        val repo: String,
+        val branch: String,
+        val version: String,
+        val sizeBytes: Long,
+        val createdAt: String
+    )
+    data class DownloadableApksResult(val ok: Boolean, val apks: List<DownloadableApk> = emptyList(), val error: String? = null)
+
+    /** APKs disponibles en GitHub (Releases + artefactos de Actions) para un repo, con el token de GitHub del usuario. */
+    fun listDownloadableApks(session: UserSession, githubToken: String, repo: String): DownloadableApksResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/descargas/listar",
+                authToken = session.authToken,
+                body = JSONObject().put("token", githubToken).put("repo", repo)
+            )
+            val arr = json.optJSONArray("apks") ?: JSONArray()
+            val list = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                DownloadableApk(
+                    id = o.optLong("id"), name = o.optString("name", "app.apk"), kind = o.optString("kind", "release"),
+                    repo = o.optString("repo", repo), branch = o.optString("branch"), version = o.optString("version"),
+                    sizeBytes = o.optLong("sizeBytes"), createdAt = o.optString("createdAt")
+                )
+            }
+            DownloadableApksResult(json.optBoolean("ok", false), list, json.optString("error").ifBlank { null })
+        } catch (e: Exception) {
+            DownloadableApksResult(false, error = e.message ?: "No se pudieron listar los APKs.")
+        }
+    }
+
+    /** Descarga un APK listo para instalar (el backend extrae el .apk si viene de un artefacto .zip). Devuelve el nombre sugerido. */
+    fun downloadApk(
+        session: UserSession,
+        githubToken: String,
+        apk: DownloadableApk,
+        target: java.io.File,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
+    ): String {
+        val body = JSONObject().put("token", githubToken).put("repo", apk.repo).put("kind", apk.kind).put("id", apk.id)
+        return Me2SessionRecovery.withRecovery(session.authToken) { token ->
+            val c = (URL("$baseUrl/proyectos/descargas/apk").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 300_000
+                setRequestProperty("Content-Type", "application/json")
+                if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+                if (token.isNullOrBlank()) DeviceIdentity.id()?.let { setRequestProperty("X-ME2-Device-Id", it) }
+                doOutput = true
+            }
+            try {
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                if (code == 401) throw AuthRequiredException("HTTP 401")
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(c.errorStream?.bufferedReader()?.readText().orEmpty()).optString("error") }.getOrNull()
+                    error(err?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+                }
+                val total = c.contentLengthLong
+                val tmp = java.io.File(target.parentFile, target.name + ".part")
+                var done = 0L
+                c.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            onProgress(done, total)
+                        }
+                    }
+                }
+                if (done <= 0L) { tmp.delete(); error("Descarga vacía") }
+                if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+                c.getHeaderField("X-ME2-Apk-Name")?.takeIf { it.isNotBlank() } ?: target.name
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+
+    data class ProductoraChatResult(val respuesta: String, val email: String?, val offline: Boolean)
+
+    /** Chat privado de la Productora de Video (POST /productora/chat). No toca la memoria del chat principal. */
+    fun sendProductoraChat(session: UserSession, message: String, historial: org.json.JSONArray): ProductoraChatResult {
+        val json = request(
+            method = "POST",
+            path = "/productora/chat",
+            authToken = session.authToken,
+            body = JSONObject().put("mensaje", message).put("historial", historial)
+        )
+        return ProductoraChatResult(
+            respuesta = json.optString("respuesta", ""),
+            email = json.optString("email").ifBlank { null },
+            offline = json.optBoolean("offline", false)
+        )
+    }
+
     fun sendChat(
         session: UserSession,
         memory: LocalMe2Memory,
@@ -898,7 +1002,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             connectTimeout = if (shortTimeouts.get() == true) 4_000 else 15_000
             // /chat puede tardar 10–90 s con el modelo local (qwen3-coder:30b, carga en frío + personalidad/memoria);
             // el backend corta al LLM a los DOLPHIN_TIMEOUT_MS (180 s), así que esperamos un poco más que eso.
-            readTimeout = if (shortTimeouts.get() == true) 6_000 else if (path == "/chat" || path == "/api/iniciativas/evaluar") 200_000 else 45_000
+            readTimeout = if (shortTimeouts.get() == true) 6_000 else if (path == "/chat" || path == "/productora/chat" || path == "/api/iniciativas/evaluar") 200_000 else 45_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
             if (!authToken.isNullOrBlank()) {

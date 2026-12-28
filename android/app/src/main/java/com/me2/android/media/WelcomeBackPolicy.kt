@@ -5,10 +5,11 @@ import kotlin.random.Random
 /**
  * "Volviste": cada vez que la app vuelve al frente o se reabre con sesión, ME2 saluda (04_SALUDOS/SALUDO) con una
  * frase variada sin repetir la anterior. Sin límite diario. No dispara en rotación/cambio de configuración, si estuvo
- * en segundo plano menos de [minAusenciaMs], ni si hay una respuesta en curso.
+ * en segundo plano menos de 60 minutos ([minAusenciaMs]), ni si hay una respuesta en curso.
  */
 object WelcomeBackPolicy {
-    const val minAusenciaMs = 30_000L
+    /** Mínimo 60 min desde que la app pasó a segundo plano: volver en pocos segundos no dispara saludo. */
+    const val minAusenciaMs = 60L * 60L * 1000L
     const val SUBCATEGORIA = "SALUDO"
 
     val frases = listOf(

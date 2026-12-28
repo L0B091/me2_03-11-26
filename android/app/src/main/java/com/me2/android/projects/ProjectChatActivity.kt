@@ -87,6 +87,10 @@ class ProjectChatActivity : AppCompatActivity() {
         binding.projectEdit.setOnClickListener { editarNotas() }
         binding.projectConnectors.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
         binding.projectHistory.setOnClickListener { mostrarHistorial() }
+        binding.projectDownloads.setOnClickListener {
+            val repo = store.get(session.id, projectId)?.repo.orEmpty()
+            startActivity(Intent(this, DownloadsActivity::class.java).putExtra(DownloadsActivity.EXTRA_REPO, repo))
+        }
         binding.projectBuild.setOnClickListener { mostrarCompilar() }
         binding.projectBranch.setOnClickListener { mostrarDialogoRamas() }
         binding.projectFiles.setOnClickListener {
@@ -1259,6 +1263,7 @@ class ProjectChatActivity : AppCompatActivity() {
                     if (isDestroyed) return@runOnUiThread
                     triggerBtn.isEnabled = true
                     if (res.ok) {
+                        Me2Notifier.notifyBuildStarted(applicationContext, projectId, p.nombre)
                         Toast.makeText(this, "Compilación iniciada en GitHub Actions. Te avisamos al terminar.", Toast.LENGTH_LONG).show()
                         monitorearBuildEnSegundoPlano(p.repo, p.nombre, token, lastLatestRunId)
                         cargarRuns()
@@ -1320,7 +1325,7 @@ class ProjectChatActivity : AppCompatActivity() {
                     if (candidate.status == "completed") {
                         buildMonitorActive = false
                         val ok = candidate.conclusion == "success"
-                        Me2Notifier.notifyBuildFinished(applicationContext, projectId, projectName, ok, candidate.name)
+                        Me2Notifier.notifyBuildResult(applicationContext, projectId, projectName, repo, ok, candidate.name)
                         break
                     }
                 }

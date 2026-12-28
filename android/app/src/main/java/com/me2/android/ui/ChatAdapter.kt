@@ -99,7 +99,7 @@ class ChatAdapter(
                 binding.quoteAuthor.text = message.quotedAuthor?.takeIf { it.isNotBlank() } ?: "Mensaje"
                 binding.quoteText.text = quoted
             }
-            binding.messageText.autoLinkMask = Linkify.WEB_URLS
+            binding.messageText.autoLinkMask = Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES
             binding.messageText.linksClickable = true
             val reaction = ChatMediaRouting.reactionFor(message.fromMe2, message.reaction)
             binding.reactionPill.text = reaction.orEmpty()

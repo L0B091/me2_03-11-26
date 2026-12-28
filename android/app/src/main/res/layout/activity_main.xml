@@ -613,6 +613,32 @@
             android:textColor="@color/me2_accent"
             android:textSize="11sp" />
 
+        <!-- PRODUCTORA DE VIDEO: abre el chat privado de la Productora de Video (KYOSHI Producciones). -->
+        <TextView
+            android:id="@+id/bitacoraProductoraButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_widget_card"
+            android:letterSpacing="0.14"
+            android:padding="14dp"
+            android:text="PRODUCTORA DE VIDEO  ›"
+            android:textColor="@color/me2_accent"
+            android:textSize="11sp" />
+
+        <!-- DESCARGAS: APKs descargados y APKs disponibles en GitHub. -->
+        <TextView
+            android:id="@+id/bitacoraDownloadsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_widget_card"
+            android:letterSpacing="0.14"
+            android:padding="14dp"
+            android:text="DESCARGAS  ›"
+            android:textColor="@color/me2_accent"
+            android:textSize="11sp" />
+
         <!-- GALERÍA DE IMÁGENES: fotos creadas por ME2 en el chat principal. -->
         <TextView
             android:id="@+id/generatedGalleryButton"

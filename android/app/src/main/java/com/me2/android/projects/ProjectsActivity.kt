@@ -42,6 +42,8 @@ class ProjectsActivity : AppCompatActivity() {
         store = ProjectStore(this)
         binding.projectsBack.setOnClickListener { finish() }
         binding.newProjectButton.setOnClickListener { iniciarWizardNuevoProyecto() }
+        binding.productoraVideoButton.setOnClickListener { startActivity(Intent(this, ProductoraVideoActivity::class.java)) }
+        binding.projectsDownloadsButton.setOnClickListener { startActivity(Intent(this, DownloadsActivity::class.java)) }
         binding.projectsConnectorsButton.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
         binding.githubButton.setOnClickListener { onGithubButton() }
         binding.githubManualButton.setOnClickListener { dialogGithubManual() }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- APKs descargados (filesDir/apks), para abrirlos con el instalador de Android. -->
+    <files-path name="apks" path="apks/" />
+</paths>

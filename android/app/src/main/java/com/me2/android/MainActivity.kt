@@ -768,6 +768,14 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             startActivity(android.content.Intent(this, com.me2.android.projects.ProjectsActivity::class.java))
         }
+        binding.bitacoraProductoraButton.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+            startActivity(android.content.Intent(this, com.me2.android.projects.ProductoraVideoActivity::class.java))
+        }
+        binding.bitacoraDownloadsButton.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+            startActivity(android.content.Intent(this, com.me2.android.projects.DownloadsActivity::class.java))
+        }
         binding.generatedGalleryButton.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             galleryLauncher.launch(android.content.Intent(this, com.me2.android.ui.GeneratedGalleryActivity::class.java))

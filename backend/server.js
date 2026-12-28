@@ -9,6 +9,9 @@ import equipoAgentes from "./modulos/proyectos/equipoAgentes.js";
 import conectoresApi from "./modulos/proyectos/conectores.js";
 import githubActions from "./modulos/proyectos/githubActions.js";
 import proyectosChat from "./modulos/premium/proyectosChat.js";
+import productoraVideo from "./modulos/productora/productoraVideo.js";
+import apkDescargas from "./modulos/proyectos/apkDescargas.js";
+import fsNode from "node:fs";
 import dolphinClient from "./llm/dolphinClient.js";
 import opencodeBridge from "./herramientas/opencodeBridge.js";
 import horaApi from "./api/hora.js";
@@ -689,6 +692,14 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
   });
 }));
 
+// Productora de Video (KYOSHI Producciones): chat privado del apartado, sin memoria ni historial del chat principal.
+app.post("/productora/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const v = productoraVideo.validarCuerpo(req.body);
+  if (v.error) return res.status(v.status || 400).json({ ok: false, error: v.error });
+  const r = await productoraVideo.responder(v.mensaje, v.historial);
+  return res.status(200).json(r);
+}));
+
 // Equipo de 4 agentes de Proyectos (ejecución secuencial con estado y traza en vivo por polling)
 app.post("/proyectos/equipo/iniciar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
   const { mensaje, proyecto, githubToken, autoCommit, conectores } = req.body || {};
@@ -763,6 +774,29 @@ app.post("/proyectos/actions/artefactos", chatRateLimit, optionalAuth, identidad
   const { token, repo, runId } = req.body || {};
   const resultado = await githubActions.listarArtefactos({ token, repo, runId });
   return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+// Descargas de APK (GitHub Releases + artefactos de Actions) con el token de GitHub del propio usuario.
+app.post("/proyectos/descargas/listar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo } = req.body || {};
+  const resultado = await apkDescargas.listarApks({ token, repo });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+app.post("/proyectos/descargas/apk", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo, kind, id } = req.body || {};
+  const r = await apkDescargas.obtenerApk({ token, repo, kind, id });
+  if (!r.ok) return res.status(r.status >= 400 && r.status < 600 ? r.status : 400).json({ ok: false, error: r.error });
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader("Content-Length", String(r.sizeBytes));
+  res.setHeader("Content-Disposition", `attachment; filename="${r.name}"`);
+  res.setHeader("X-ME2-Apk-Name", r.name);
+  const stream = fsNode.createReadStream(r.file);
+  const limpiar = () => r.cleanup();
+  stream.on("close", limpiar);
+  stream.on("error", () => { limpiar(); res.destroy(); });
+  res.on("close", limpiar);
+  stream.pipe(res);
 }));
 
 app.post("/proyectos/actions/fallo", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
