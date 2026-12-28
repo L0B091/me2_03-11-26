@@ -743,18 +743,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Explica cómo agregar el widget circular desde el selector de widgets (HyperOS lo lista en "Widgets de Android"). */
+    private fun showHomeWidgetHelp(pinRequested: Boolean) {
+        val message = when {
+            Me2HomeWidgetProvider.isXiaomiFamily() -> getString(R.string.home_widget_pin_xiaomi)
+            pinRequested -> getString(R.string.home_widget_pin_requested)
+            else -> getString(R.string.home_widget_pin_manual)
+        }
+        runCatching {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.home_widget_pin_title))
+                .setMessage(message)
+                .setPositiveButton(getString(R.string.home_widget_pin_ok), null)
+                .show()
+        }.onFailure { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+    }
+
     private fun setupBitacora(session: UserSession) {
         renderBitacoraTexts(session)
         binding.homeWidgetSwitch.setOnCheckedChangeListener(null)
         binding.homeWidgetSwitch.isChecked = sessionStorage.isHomeWidgetEnabled()
         binding.homeWidgetSwitch.setOnCheckedChangeListener { _, checked ->
             sessionStorage.setHomeWidgetEnabled(checked)
+            Me2HomeWidgetProvider.ensureReceiverEnabled(this)
             Me2HomeWidgetProvider.refreshAll(this)
-            Toast.makeText(
-                this,
-                if (checked) getString(R.string.home_widget_on) else getString(R.string.home_widget_off),
-                Toast.LENGTH_SHORT
-            ).show()
+            if (checked) {
+                // Pide anclarlo; en HyperOS/MIUI puede no pasar nada, así que siempre explicamos dónde encontrarlo.
+                val requested = Me2HomeWidgetProvider.requestPin(this)
+                val alreadyPlaced = runCatching {
+                    android.appwidget.AppWidgetManager.getInstance(this).getAppWidgetIds(
+                        android.content.ComponentName(this, Me2HomeWidgetProvider::class.java)
+                    ).isNotEmpty()
+                }.getOrDefault(false)
+                if (!alreadyPlaced) showHomeWidgetHelp(requested)
+            } else {
+                Toast.makeText(this, getString(R.string.home_widget_off), Toast.LENGTH_SHORT).show()
+            }
         }
 
         binding.avatarVideoSwitch.setOnCheckedChangeListener(null)

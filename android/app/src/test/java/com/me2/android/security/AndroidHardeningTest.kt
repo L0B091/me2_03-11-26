@@ -29,7 +29,8 @@ class AndroidHardeningTest {
         val exportados = componentes.filter { it.getAttributeNS(ns, "exported") == "true" }.map { it.getAttributeNS(ns, "name") }
         // Exportadas: el login (launcher) y el trampolín sin UI de la vuelta de Mercado Pago (me2://pago).
         // MainActivity sigue sin exportarse.
-        assertEquals(listOf(".payments.PaymentReturnActivity", ".LoginActivity"), exportados)
+        // El receiver del widget va exportado para que el selector de widgets (HyperOS incluido) lo liste.
+        assertEquals(listOf(".payments.PaymentReturnActivity", ".LoginActivity", ".widget.Me2HomeWidgetProvider"), exportados)
     }
 
     @Test fun vueltaDeMercadoPagoSoloAceptaMe2PagoNavegableYSinHistorial() {

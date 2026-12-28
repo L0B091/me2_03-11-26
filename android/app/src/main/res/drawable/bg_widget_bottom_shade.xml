@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Círculo con degradé oscuro solo en la parte inferior (legibilidad de hora/temperatura). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <gradient
+        android:type="linear"
+        android:angle="270"
+        android:startColor="#00030506"
+        android:centerColor="#00030506"
+        android:centerY="0.55"
+        android:endColor="#D9030506" />
+</shape>

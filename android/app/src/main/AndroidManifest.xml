@@ -59,7 +59,8 @@
 
         <receiver
             android:name=".widget.Me2HomeWidgetProvider"
-            android:exported="false"
+            android:enabled="true"
+            android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

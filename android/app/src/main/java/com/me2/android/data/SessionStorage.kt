@@ -83,7 +83,7 @@ class SessionStorage(context: Context) {
         preferences.edit().putBoolean(KEY_HOME_WIDGET, enabled).apply()
     }
 
-    fun isHomeWidgetEnabled(): Boolean = preferences.getBoolean(KEY_HOME_WIDGET, false)
+    fun isHomeWidgetEnabled(): Boolean = preferences.getBoolean(KEY_HOME_WIDGET, true)
 
     /** Video del avatar en el contenedor redondeado. Por defecto encendido; solo apaga el video, no el contenedor. */
     fun setAvatarVideoEnabled(enabled: Boolean) {

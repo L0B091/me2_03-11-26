@@ -1,33 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Widget circular ME2: anillo luminoso, avatar (GIF en cuadros vía ViewFlipper) y, abajo dentro del círculo, hora + temperatura. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="4dp">
+    android:padding="3dp">
 
     <FrameLayout
+        android:id="@+id/widgetCircle"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/bg_widget_ring"
-        android:padding="12dp">
+        android:padding="5dp">
 
-        <ImageView
-            android:id="@+id/widgetAvatar"
+        <!-- ViewFlipper: contenedor soportado por RemoteViews; alterna los cuadros solo en el launcher (animación suave sin alarmas). -->
+        <ViewFlipper
+            android:id="@+id/widgetFlipper"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:scaleType="fitCenter"
-            android:adjustViewBounds="true"
-            android:src="@drawable/me2_mark"
+            android:autoStart="true"
+            android:flipInterval="450"
+            android:inAnimation="@anim/widget_frame_in"
+            android:outAnimation="@anim/widget_frame_out">
+
+        <ImageView
+            android:id="@+id/widgetFrame0"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
 
-        <LinearLayout
+        <ImageView
+            android:id="@+id/widgetFrame1"
             android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame3"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame4"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame5"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_avatar_default"
+            android:contentDescription="@string/app_name" />
+        </ViewFlipper>
+
+        <!-- Degradé inferior para que la hora se lea sobre cualquier cuadro. -->
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY"
+            android:src="@drawable/bg_widget_bottom_shade"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:id="@+id/widgetInfo"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="12dp"
             android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingBottom="16dp"
-            android:background="#66030506">
+            android:orientation="vertical">
 
             <!-- TextClock: la hora se actualiza sola (RemoteViews lo soporta), sin alarmas extra. -->
             <TextClock
@@ -36,20 +96,22 @@
                 android:layout_height="wrap_content"
                 android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
                 android:textColor="@color/me2_text_primary"
                 android:textSize="22sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.06" />
+                android:letterSpacing="0.04" />
 
             <TextView
                 android:id="@+id/widgetTemp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/widget_loading_temp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
                 android:textColor="@color/me2_accent"
-                android:textSize="14sp"
-                android:letterSpacing="0.08" />
+                android:textSize="13sp"
+                android:visibility="gone"
+                android:letterSpacing="0.06" />
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>
