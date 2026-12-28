@@ -255,6 +255,35 @@ object GitHubAccount {
         return resp.optJSONObject("commit")?.optString("html_url").orEmpty()
     }
 
+    /** Elimina un archivo del repositorio (para Deshacer archivos recién creados). */
+    fun eliminarArchivo(c: Context, repo: String, ruta: String, mensaje: String, sha: String) {
+        repoOk(repo)
+        val limpia = ruta.trim().trim('/')
+        if (limpia.isBlank() || limpia.split('/').any { it == ".." }) throw GhError(422, "ruta")
+        val rama = ramaPorDefecto(c, repo)
+        val body = JSONObject()
+            .put("message", mensaje.ifBlank { "Revert: eliminar " + limpia })
+            .put("sha", sha)
+            .put("branch", rama)
+        exigir(pedir(c, "DELETE", "/repos/" + repo + "/contents/" + encRuta(limpia), body))
+    }
+
+    /** Crea un repositorio nuevo en el GitHub del usuario (privado por defecto). Devuelve owner/name. */
+    fun crearRepo(c: Context, nombre: String, descripcion: String = "", privado: Boolean = true): String {
+        val slug = nombre.trim().lowercase()
+            .replace(Regex("[^a-z0-9._-]+"), "-")
+            .trim('-')
+            .take(60)
+        if (slug.isBlank()) throw GhError(422, "nombre")
+        val body = JSONObject()
+            .put("name", slug)
+            .put("description", descripcion.trim().take(240))
+            .put("private", privado)
+            .put("auto_init", true)
+        val resp = JSONObject(exigir(pedir(c, "POST", "/user/repos", body)))
+        return resp.optString("full_name").ifBlank { throw GhError(500, "sin full_name") }
+    }
+
     private fun api(token: String, path: String, accept: String = "application/vnd.github+json") =
         http("GET", "https://api.github.com" + path, token = token, accept = accept)
 

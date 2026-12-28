@@ -151,7 +151,8 @@ const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const RE_BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const RE_JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 const RE_HEX_LARGO = /\b[a-f0-9]{32,}\b/gi;
-const RE_CLAVES = /\b(sk-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9]{10,}|gh[pous]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|APP_USR-[A-Za-z0-9-]{10,}|TEST-[0-9a-f-]{20,})\b/g;
+const RE_CLAVES = /\b(sk-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9]{10,}|gh[pous]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|EAA[A-Za-z0-9]{16,}|APP_USR-[A-Za-z0-9-]{10,}|TEST-[0-9a-f-]{20,})\b/g;
+const RE_JSON_TOKEN = /("(?:token|githubToken|apiToken|accessToken|pageAccessToken|secret|password|authorization)"\s*:\s*")([^"]{4,})(")/gi;
 const VARIABLES_SECRETAS = /(KEY|TOKEN|SECRET|PASSWORD|CLIENT_SECRET)$/i;
 
 export function redactar(valor) {
@@ -160,7 +161,7 @@ export function redactar(valor) {
   for (const [nombre, secreto] of Object.entries(process.env)) {
     if (VARIABLES_SECRETAS.test(nombre) && secreto && secreto.length >= 8) s = s.split(secreto).join("***");
   }
-  return s.replace(RE_BEARER, "Bearer ***").replace(RE_JWT, "***jwt").replace(RE_CLAVES, "***").replace(RE_HEX_LARGO, "***").replace(RE_EMAIL, "***@***");
+  return s.replace(RE_JSON_TOKEN, "$1***$3").replace(RE_BEARER, "Bearer ***").replace(RE_JWT, "***jwt").replace(RE_CLAVES, "***").replace(RE_HEX_LARGO, "***").replace(RE_EMAIL, "***@***");
 }
 
 let instalado = false;

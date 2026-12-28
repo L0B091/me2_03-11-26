@@ -64,6 +64,7 @@ data class BackendChatResult(
     val equipoEstado: Map<String, com.me2.android.projects.AgentStatusInfo> = emptyMap(),
     val delegaciones: List<com.me2.android.projects.AgentDelegation> = emptyList(),
     val cambiosRepo: List<com.me2.android.projects.RepoChangeProposal> = emptyList(),
+    val accionesExternas: List<com.me2.android.projects.ExternalActionProposal> = emptyList(),
     val reporteAgentePrincipal: String? = null
 )
 
@@ -311,6 +312,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             equipoEstado = com.me2.android.projects.AgentStatusInfo.parseMap(json.optJSONObject("equipoEstado")),
             delegaciones = com.me2.android.projects.AgentDelegation.parseList(json.optJSONArray("delegaciones")),
             cambiosRepo = com.me2.android.projects.RepoChangeProposal.parseList(json.optJSONArray("cambiosRepo")),
+            accionesExternas = com.me2.android.projects.ExternalActionProposal.parseList(json.optJSONArray("accionesExternas")),
             reporteAgentePrincipal = json.optString("reporteAgentePrincipal").ifBlank { null }
         )
     }
@@ -355,13 +357,15 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         message: String,
         proyecto: JSONObject,
         githubToken: String? = null,
-        autoCommit: Boolean = false
+        autoCommit: Boolean = false,
+        conectores: JSONObject? = null
     ): com.me2.android.projects.ProjectTeamJobStatus {
         val body = JSONObject()
             .put("mensaje", message)
             .put("proyecto", proyecto)
             .put("autoCommit", autoCommit)
         if (!githubToken.isNullOrBlank()) body.put("githubToken", githubToken)
+        if (conectores != null) body.put("conectores", conectores)
         val json = request(
             method = "POST",
             path = "/proyectos/equipo/iniciar",
@@ -381,6 +385,72 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         return parseProjectTeamJob(json)
     }
 
+    /** Prueba un conector (Hostinger, Meta, X, Cloudflare, API personalizada) vía backend. */
+    fun testConnector(session: UserSession, tipo: String, config: JSONObject): Pair<Boolean, String> {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/conectores/probar",
+                authToken = session.authToken,
+                body = JSONObject().put("tipo", tipo).put("config", config)
+            )
+            json.optBoolean("ok", false) to json.optString("detalle", "Listo.")
+        } catch (e: HttpStatusException) {
+            false to (e.message ?: "Error al probar conector.")
+        }
+    }
+
+    /** Ejecuta una acción externa ya confirmada explícitamente por el usuario. */
+    fun executeExternalAction(
+        session: UserSession,
+        accion: com.me2.android.projects.ExternalActionProposal,
+        conectores: JSONObject?
+    ): com.me2.android.projects.ExternalExecResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/conectores/ejecutar",
+                authToken = session.authToken,
+                body = JSONObject().put("accion", accion.toJson()).put("conectores", conectores ?: JSONObject())
+            )
+            com.me2.android.projects.ExternalExecResult(
+                ok = json.optBoolean("ok", false),
+                status = json.optInt("status", 200),
+                detalle = json.optString("detalle", "Ejecutado."),
+                externalId = json.optString("externalId", "")
+            )
+        } catch (e: HttpStatusException) {
+            com.me2.android.projects.ExternalExecResult(false, e.statusCode, e.message ?: "No se pudo ejecutar.")
+        }
+    }
+
+    /** Deshace una publicación en Meta o X usando su externalId. */
+    fun undoExternalAction(
+        session: UserSession,
+        servicio: String,
+        externalId: String,
+        conectores: JSONObject?
+    ): com.me2.android.projects.ExternalExecResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/conectores/deshacer",
+                authToken = session.authToken,
+                body = JSONObject()
+                    .put("servicio", servicio)
+                    .put("externalId", externalId)
+                    .put("conectores", conectores ?: JSONObject())
+            )
+            com.me2.android.projects.ExternalExecResult(
+                ok = json.optBoolean("ok", false),
+                status = json.optInt("status", 200),
+                detalle = json.optString("detalle", "Acción deshecha.")
+            )
+        } catch (e: HttpStatusException) {
+            com.me2.android.projects.ExternalExecResult(false, e.statusCode, e.message ?: "No se pudo deshacer.")
+        }
+    }
+
     private fun parseProjectTeamJob(json: JSONObject): com.me2.android.projects.ProjectTeamJobStatus {
         val resObj = json.optJSONObject("resultado")
         val trazaArr = resObj?.optJSONArray("traza") ?: json.optJSONArray("traza")
@@ -393,6 +463,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             reply = resObj?.optString("respuesta")?.ifBlank { null },
             delegaciones = com.me2.android.projects.AgentDelegation.parseList(resObj?.optJSONArray("delegaciones")),
             cambiosRepo = com.me2.android.projects.RepoChangeProposal.parseList(resObj?.optJSONArray("cambiosRepo")),
+            accionesExternas = com.me2.android.projects.ExternalActionProposal.parseList(resObj?.optJSONArray("accionesExternas")),
             reporteAgentePrincipal = resObj?.optString("reporteAgentePrincipal")?.ifBlank { null },
             error = json.optString("error").ifBlank { null }
         )

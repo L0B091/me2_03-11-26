@@ -15,7 +15,8 @@ data class Me2Project(
     val repo: String = "",
     val notas: String = "",
     val updatedAt: Long = 0L,
-    val historial: List<ProjectMessage> = emptyList()
+    val historial: List<ProjectMessage> = emptyList(),
+    val enabledConnectors: List<String> = emptyList()
 )
 
 /**
@@ -30,9 +31,9 @@ class ProjectStore(context: Context) {
 
     fun get(userId: String, id: String): Me2Project? = read(userId).firstOrNull { it.id == id }
 
-    fun create(userId: String, nombre: String, descripcion: String, repo: String, notas: String = ""): Me2Project {
+    fun create(userId: String, nombre: String, descripcion: String, repo: String, notas: String = "", enabledConnectors: List<String> = emptyList()): Me2Project {
         val p = Me2Project(UUID.randomUUID().toString().replace("-", "").take(16), nombre.trim().take(80),
-            descripcion.trim().take(1000), repo.trim().take(140), notas.trim().take(2000), System.currentTimeMillis())
+            descripcion.trim().take(1000), repo.trim().take(140), notas.trim().take(2000), System.currentTimeMillis(), enabledConnectors = enabledConnectors)
         write(userId, read(userId) + p)
         return p
     }
@@ -79,6 +80,7 @@ class ProjectStore(context: Context) {
             put("historial", JSONArray().apply {
                 p.historial.forEach { put(JSONObject().put("role", it.role).put("text", it.text).put("timestamp", it.timestamp)) }
             })
+            put("enabledConnectors", JSONArray(p.enabledConnectors))
         }
 
         fun fromJson(o: JSONObject): Me2Project? {
@@ -89,7 +91,8 @@ class ProjectStore(context: Context) {
                 id, nombre, o.optString("descripcion"), o.optString("repo"), o.optString("notas"), o.optLong("updatedAt"),
                 (0 until h.length()).mapNotNull { i ->
                     h.optJSONObject(i)?.let { ProjectMessage(it.optString("role", "user"), it.optString("text"), it.optLong("timestamp")) }
-                }.filter { it.text.isNotBlank() }
+                }.filter { it.text.isNotBlank() },
+                o.optJSONArray("enabledConnectors")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } } } ?: emptyList()
             )
         }
 

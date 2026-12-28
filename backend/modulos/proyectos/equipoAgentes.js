@@ -14,6 +14,7 @@ import dolphinClient from "../../llm/dolphinClient.js";
 import busquedaWeb from "../../herramientas/busquedaWeb.js";
 import navegacionWeb from "../../herramientas/navegacionWeb.js";
 import proyectosChat from "../premium/proyectosChat.js";
+import conectoresApi from "./conectores.js";
 import storage from "../../utils/jsonStorage.js";
 import { textoPlano } from "../../utils/textoPlano.js";
 
@@ -131,6 +132,14 @@ export function parsearPlanOrquestador(textoRaw = "") {
         buscarWeb: typeof d?.buscarWeb === "string" ? d.buscarWeb.trim().slice(0, 160) : "",
         leerArchivos: Array.isArray(d?.leerArchivos)
           ? d.leerArchivos.map(a => String(a || "").trim().replace(/^\/+/, "")).filter(a => a && !a.includes("..") && a.length <= 200).slice(0, 3)
+          : [],
+        leerConectores: Array.isArray(d?.leerConectores)
+          ? d.leerConectores.slice(0, 3).map(c => ({
+              tipo: String(c?.tipo || "").trim().toLowerCase(),
+              recurso: String(c?.recurso || "dominios").trim().toLowerCase(),
+              apiNombre: String(c?.apiNombre || "").trim().slice(0, 60),
+              ruta: String(c?.ruta || "").trim().slice(0, 200)
+            })).filter(c => ["hostinger", "cloudflare", "meta", "x", "api"].includes(c.tipo))
           : []
       }))
       .filter(d => esEspecialistaValido(d.agente) && d.tarea.length > 0)
@@ -279,7 +288,7 @@ export function marcarReportesEntregados(userId, ids = []) {
 
 // ---------------------------------------------------------------- Prompts por rol
 
-function promptOrquestadorPlan(proyecto, contextoLineas) {
+function promptOrquestadorPlan(proyecto, contextoLineas, conectoresActivos = []) {
   return [
     "Sos el AGENTE ORQUESTADOR DE PROYECTOS de ME2 (app enfocada en desarrolladores).",
     "Regla central: sos el ÚNICO agente que habla con el usuario. Los otros 3 agentes (backend, frontend, publicidad) SOLO interactúan con vos y nunca con el usuario.",
@@ -294,11 +303,12 @@ function promptOrquestadorPlan(proyecto, contextoLineas) {
     "<<<FIN_DELEGAR>>>",
     "Si NO necesitás delegar, respondé directamente al usuario en español rioplatense claro, conciso y técnico.",
     "",
+    conectoresActivos.length ? ("Conectores activos del usuario (solo nombres, nunca inventes credenciales): " + conectoresActivos.join(", ") + '. Si un especialista necesita leer un conector, agregá "leerConectores":[{"tipo":"hostinger|cloudflare|meta|x|api","recurso":"dominios|sitios","apiNombre":"","ruta":""}] en su delegación.') : "",
     contextoLineas.join("\n")
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
-function promptEspecialista(agente, proyecto, contextoLineas) {
+function promptEspecialista(agente, proyecto, contextoLineas, conectoresActivos = []) {
   const instruccionesPorRol = {
     backend: "Sos el AGENTE BACKEND del proyecto. Te reportás ÚNICAMENTE al Agente Orquestador (nunca al usuario). Trabajás sobre arquitectura servidor, APIs, bases de datos, paquetes de datos, código backend y repositorio GitHub.",
     frontend: "Sos el AGENTE FRONTEND del proyecto. Te reportás ÚNICAMENTE al Agente Orquestador (nunca al usuario). Trabajás sobre pantallas, layouts, componentes UI/UX, código Android/web y repositorio GitHub.",
@@ -314,11 +324,21 @@ function promptEspecialista(agente, proyecto, contextoLineas) {
       ].join("\n")
     : "";
   const reglaWeb = "Si necesitás buscar algo extra en internet, podés pedirlo en tu reporte o usar los resultados web provistos. Nunca inventes URLs ni archivos.";
+  const reglaConectores = conectoresActivos.length
+    ? [
+        "Conectores activos disponibles: " + conectoresActivos.join(", ") + ".",
+        "Si necesitás proponer una escritura o publicación externa (p. ej. publicar en Meta/X o modificar DNS/API), NUNCA digas que ya la ejecutaste. Proponela en este formato JSON exacto para que el usuario la confirme:",
+        "<<<ME2_ACCION_EXTERNA>>>",
+        '{"servicio":"Meta|X|Hostinger|Cloudflare|NombreAPI","tipoAccion":"meta_publicar|x_publicar|hostinger_escribir|cloudflare_escribir|api_escribir","resumen":"descripción breve","metodo":"POST","ruta":"/ruta/opcional","apiNombre":"","payload":{"message":"texto o datos"}}',
+        "<<<FIN_ME2_ACCION_EXTERNA>>>"
+      ].join("\n")
+    : "";
   return [
     instruccionesPorRol[agente],
     "Entregá un reporte técnico concreto, breve y accionable para el Orquestador en español rioplatense.",
     reglaRepo,
     reglaWeb,
+    reglaConectores,
     "",
     contextoLineas.join("\n")
   ].filter(Boolean).join("\n");
@@ -455,6 +475,8 @@ export async function ejecutarEquipoProyecto({
   proyecto,
   githubToken = "",
   autoCommit = false,
+  conectores = null,
+  lookup = undefined,
   llamarLLM = (msgs, opts) => dolphinClient.chat(msgs, opts),
   herramientasWeb = null,
   fetchImpl = fetch,
@@ -516,6 +538,8 @@ export async function ejecutarEquipoProyecto({
   };
 
   const contextoLineas = proyectosChat.lineasContexto(proyectoNorm, { premiumActivo: true });
+  const conectoresNorm = conectoresApi.normalizarConectores(conectores || proyecto?.conectores || null);
+  const conectoresActivos = conectoresApi.resumenConectoresActivos(conectoresNorm);
   const historialMsgs = (proyectoNorm.historial || []).slice(-12).map(h => ({
     role: h.tipo === "asistente" ? "assistant" : "user",
     content: h.mensaje
@@ -532,7 +556,7 @@ export async function ejecutarEquipoProyecto({
   });
 
   const planRes = await llamarLLM([
-    { role: "system", content: promptOrquestadorPlan(proyectoNorm, contextoLineas) },
+    { role: "system", content: promptOrquestadorPlan(proyectoNorm, contextoLineas, conectoresActivos) },
     ...historialMsgs,
     { role: "user", content: mensaje }
   ], { maxTokens: 700, timeoutMs: timeoutEspecialistaMs });
@@ -547,6 +571,7 @@ export async function ejecutarEquipoProyecto({
       equipoEstado,
       delegaciones: [],
       cambiosRepo: [],
+      accionesExternas: [],
       reporteAgentePrincipal: null,
       traza
     };
@@ -580,6 +605,7 @@ export async function ejecutarEquipoProyecto({
       equipoEstado,
       delegaciones: [],
       cambiosRepo: cambios,
+      accionesExternas: [],
       reporteAgentePrincipal: reporte,
       traza
     };
@@ -588,11 +614,12 @@ export async function ejecutarEquipoProyecto({
   // Paso 2: Ejecutar especialistas secuencialmente (cuidando la GPU compartida)
   const delegacionesResultados = [];
   const cambiosRepoTotales = [];
+  const accionesExternasTotales = [];
   const buscarWebFn = herramientasWeb?.buscarWeb || (async (q) => busquedaWeb.contextoBusquedaWeb(q, { fetchImpl }));
   const abrirUrlFn = herramientasWeb?.abrirUrl || (async (url) => navegacionWeb.abrirUrl(url, { fetchImpl }));
 
   for (const del of plan.delegaciones) {
-    const { agente, tarea, buscarWeb, leerArchivos } = del;
+    const { agente, tarea, buscarWeb, leerArchivos, leerConectores = [] } = del;
     const herramientasUsadas = [];
     const notasHerramientas = [];
 
@@ -694,8 +721,49 @@ export async function ejecutarEquipoProyecto({
       }
     }
 
-    const mensajesEspecialista = [
-      { role: "system", content: promptEspecialista(agente, proyectoNorm, contextoLineas) },
+    // Herramienta Conectores lectura (Backend/Frontend: Hostinger, Cloudflare, APIs; Publicidad: Meta, X)
+    for (const lc of leerConectores) {
+      const permitido =
+        ((agente === "backend" || agente === "frontend") && ["hostinger", "cloudflare", "api"].includes(lc.tipo)) ||
+        (agente === "publicidad" && ["meta", "x"].includes(lc.tipo));
+      if (!permitido) continue;
+      const tipoTraza = lc.tipo === "hostinger" ? "hostinger" : (lc.tipo === "meta" || lc.tipo === "x" ? "redes" : "api");
+      const conId = agregarTraza({
+        agente,
+        tipo: tipoTraza,
+        estado: "en_curso",
+        titulo: "Consultando " + (lc.apiNombre || lc.tipo.toUpperCase()),
+        detalle: lc.ruta || lc.recurso || "Lectura de datos…",
+        meta: { accion: "leer", servicio: lc.apiNombre || lc.tipo }
+      });
+      try {
+        let r = { ok: false, detalle: "Conector no configurado.", resumen: "" };
+        if (lc.tipo === "hostinger" && conectoresNorm.hostinger) {
+          r = await conectoresApi.hostingerLeer({ token: conectoresNorm.hostinger.token, recurso: lc.recurso, fetchImpl, lookup });
+        } else if (lc.tipo === "cloudflare" && conectoresNorm.cloudflare) {
+          r = await conectoresApi.cloudflareLeer({ token: conectoresNorm.cloudflare.token, fetchImpl, lookup });
+        } else if (lc.tipo === "meta" && conectoresNorm.meta) {
+          r = await conectoresApi.metaLeer({ token: conectoresNorm.meta.token, pageId: conectoresNorm.meta.pageId, fetchImpl, lookup });
+        } else if (lc.tipo === "x" && conectoresNorm.x) {
+          r = await conectoresApi.xLeer({ token: conectoresNorm.x.token, fetchImpl, lookup });
+        } else if (lc.tipo === "api") {
+          const apiCfg = conectoresNorm.customApis.find(a => a.nombre.toLowerCase() === lc.apiNombre.toLowerCase()) || conectoresNorm.customApis[0];
+          if (apiCfg) r = await conectoresApi.apiLeer({ api: apiCfg, ruta: lc.ruta, fetchImpl, lookup });
+        }
+        if (r.ok) {
+          herramientasUsadas.push(lc.tipo + "_leer");
+          notasHerramientas.push("[CONECTOR " + (lc.apiNombre || lc.tipo).toUpperCase() + "]\n" + (r.resumen || "OK"));
+          actualizarTraza(conId, { estado: "listo", detalle: String(r.resumen || "Datos obtenidos").slice(0, 160) });
+        } else {
+          actualizarTraza(conId, { estado: "error", detalle: r.detalle || "Sin conexión con el conector." });
+        }
+      } catch {
+        actualizarTraza(conId, { estado: "error", detalle: "Error consultando el conector." });
+      }
+    }
+
+        const mensajesEspecialista = [
+      { role: "system", content: promptEspecialista(agente, proyectoNorm, contextoLineas, conectoresActivos) },
       {
         role: "user",
         content: [
@@ -727,7 +795,21 @@ export async function ejecutarEquipoProyecto({
       });
     }
 
-    const { visible: reporteLimpio, cambios } = extraerCambiosRepo(espRes.texto, agente);
+    const { visible: sinAccionesExt, acciones: accionesExt } = conectoresApi.extraerAccionesExternas(espRes.texto, agente);
+    for (const acc of accionesExt) {
+      accionesExternasTotales.push(acc);
+      herramientasUsadas.push(acc.tipoAccion + "_propuesta");
+      const tTipo = acc.tipoAccion.startsWith("hostinger") ? "hostinger" : ((acc.tipoAccion.startsWith("meta") || acc.tipoAccion.startsWith("x_")) ? "redes" : "api");
+      agregarTraza({
+        agente,
+        tipo: tTipo,
+        estado: "listo",
+        titulo: acc.servicio + ": acción propuesta",
+        detalle: acc.resumen + " (requiere tu confirmación)",
+        meta: { accion: "proponer", servicio: acc.servicio }
+      });
+    }
+    const { visible: reporteLimpio, cambios } = extraerCambiosRepo(sinAccionesExt, agente);
     for (const cambio of cambios) {
       if ((agente === "backend" || agente === "frontend") && proyectoNorm.repo) {
         herramientasUsadas.push(autoCommit && githubToken ? "github_commit" : "github_proponer");
@@ -828,6 +910,7 @@ export async function ejecutarEquipoProyecto({
     equipoEstado,
     delegaciones: delegacionesResultados,
     cambiosRepo: cambiosRepoTotales,
+    accionesExternas: accionesExternasTotales,
     reporteAgentePrincipal: reportePrincipal,
     traza
   };
@@ -855,6 +938,7 @@ export function iniciarTrabajoEquipo({
   proyecto,
   githubToken = "",
   autoCommit = false,
+  conectores = null,
   llamarLLM,
   herramientasWeb,
   fetchImpl,
@@ -884,6 +968,7 @@ export function iniciarTrabajoEquipo({
         proyecto,
         githubToken,
         autoCommit,
+        conectores,
         ...(llamarLLM ? { llamarLLM } : {}),
         ...(herramientasWeb ? { herramientasWeb } : {}),
         ...(fetchImpl ? { fetchImpl } : {}),
@@ -904,6 +989,7 @@ export function iniciarTrabajoEquipo({
           equipoEstado: res.equipoEstado,
           delegaciones: res.delegaciones,
           cambiosRepo: res.cambiosRepo,
+          accionesExternas: res.accionesExternas || [],
           reporteAgentePrincipal: res.reporteAgentePrincipal,
           traza: res.traza
         };

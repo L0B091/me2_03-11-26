@@ -54,6 +54,24 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/projectHistory"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="6dp"
+            android:text="HISTORIAL"
+            android:textColor="@color/me2_accent"
+            android:textSize="9.5sp" />
+
+        <TextView
+            android:id="@+id/projectConnectors"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="6dp"
+            android:text="CONECTORES"
+            android:textColor="@color/me2_accent"
+            android:textSize="9.5sp" />
+
+        <TextView
             android:id="@+id/projectFiles"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

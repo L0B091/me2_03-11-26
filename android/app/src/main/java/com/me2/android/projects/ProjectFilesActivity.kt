@@ -26,10 +26,12 @@ import kotlin.concurrent.thread
 class ProjectFilesActivity : Activity() {
     companion object {
         const val EXTRA_REPO = "repo"
+        const val EXTRA_PROJECT_ID = "project_id"
         const val EXTRA_PROYECTO = "proyecto"
     }
 
     private lateinit var repo: String
+    private var projectId: String = ""
     private var ruta = ""
     private lateinit var titulo: TextView
     private lateinit var estado: TextView
@@ -46,6 +48,7 @@ class ProjectFilesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repo = intent.getStringExtra(EXTRA_REPO).orEmpty()
+        projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         val s = SessionStorage(this).loadUser()
         if (s == null || repo.isBlank()) { finish(); return }
         if (!GitHubAccount.conectado(this)) {
@@ -220,6 +223,24 @@ class ProjectFilesActivity : Activity() {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         res.onSuccess {
+                            val uid = com.me2.android.data.SessionStorage(this).loadUser()?.id.orEmpty()
+                            if (uid.isNotBlank() && projectId.isNotBlank()) {
+                                ProjectHistoryStore(this).add(
+                                    uid,
+                                    ProjectHistoryEntry(
+                                        projectId = projectId,
+                                        agente = "usuario",
+                                        servicio = "github",
+                                        titulo = (if (creando) "Creó " else "Editó ") + a.ruta,
+                                        detalle = mensaje,
+                                        repo = repo,
+                                        path = a.ruta,
+                                        previousContent = if (creando) null else textoOriginal,
+                                        existedBefore = !creando,
+                                        undoable = true
+                                    )
+                                )
+                            }
                             Toast.makeText(this, "Guardado en GitHub: " + a.ruta, Toast.LENGTH_LONG).show()
                             val carpeta = a.ruta.substringBeforeLast('/', "")
                             cargarCarpeta(if (creando || carpeta == ruta) carpeta else ruta)

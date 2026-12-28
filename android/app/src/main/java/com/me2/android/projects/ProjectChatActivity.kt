@@ -2,13 +2,24 @@ package com.me2.android.projects
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.me2.android.data.ChatMessage
@@ -19,6 +30,8 @@ import com.me2.android.databinding.ActivityProjectChatBinding
 import com.me2.android.net.Me2BackendClient
 import com.me2.android.ui.ChatAdapter
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -26,8 +39,9 @@ import kotlin.concurrent.thread
  * Chat propio de un proyecto con el equipo de 4 agentes de ME2:
  *  - El usuario chatea ÚNICAMENTE con el Agente Orquestador.
  *  - Backend, Frontend y Publicidad solo interactúan con el Orquestador y se animan en vivo mientras trabajan.
- *  - Mientras responde, muestra tarjeta viva tipo Grok («Pensando…») + miniaturas de búsquedas web y GitHub.
- *  - Al terminar, guarda reporteAgentePrincipal para que el agente principal de ME2 informe al usuario.
+ *  - Mientras responde, muestra tarjeta viva tipo Grok («Pensando…») + miniaturas de Web, GitHub, Hostinger, Redes y APIs.
+ *  - Vista previa real antes de confirmar (mockup social para Meta/X y WebView HTML sandboxed para cambios web).
+ *  - Historial cifrado con Deshacer por proyecto (GitHub revert/delete y Meta/X delete).
  */
 class ProjectChatActivity : AppCompatActivity() {
     companion object {
@@ -37,6 +51,8 @@ class ProjectChatActivity : AppCompatActivity() {
     private lateinit var binding: ActivityProjectChatBinding
     private lateinit var store: ProjectStore
     private lateinit var reportsStore: ProjectReportsStore
+    private lateinit var connectorsStore: ConnectorsStore
+    private lateinit var historyStore: ProjectHistoryStore
     private lateinit var session: UserSession
     private lateinit var projectId: String
     private val backend = Me2BackendClient()
@@ -58,18 +74,26 @@ class ProjectChatActivity : AppCompatActivity() {
         session = s
         store = ProjectStore(this)
         reportsStore = ProjectReportsStore(this)
+        connectorsStore = ConnectorsStore(this)
+        historyStore = ProjectHistoryStore(this)
         binding.projectChatRecyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         binding.projectChatRecyclerView.adapter = adapter
         binding.projectBack.setOnClickListener { finish() }
         binding.projectEdit.setOnClickListener { editarNotas() }
+        binding.projectConnectors.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
+        binding.projectHistory.setOnClickListener { mostrarHistorial() }
         binding.projectFiles.setOnClickListener {
             val repo = store.get(session.id, projectId)?.repo.orEmpty()
             if (repo.isBlank()) return@setOnClickListener
             if (!GitHubAccount.conectado(this)) {
-                android.widget.Toast.makeText(this, "Conectá tu GitHub en Proyectos para ver los archivos.", android.widget.Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Conectá tu GitHub en Proyectos para ver los archivos.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            startActivity(android.content.Intent(this, ProjectFilesActivity::class.java).putExtra(ProjectFilesActivity.EXTRA_REPO, repo))
+            startActivity(
+                Intent(this, ProjectFilesActivity::class.java)
+                    .putExtra(ProjectFilesActivity.EXTRA_REPO, repo)
+                    .putExtra(ProjectFilesActivity.EXTRA_PROJECT_ID, projectId)
+            )
         }
         binding.projectSendButton.setOnClickListener { enviar() }
         binding.projectMessageInput.setOnEditorActionListener { _, actionId, _ ->
@@ -98,6 +122,8 @@ class ProjectChatActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     // ---------------- equipo de 4 agentes ----------------
 
     private fun setupAgentsPanel() {
@@ -111,7 +137,6 @@ class ProjectChatActivity : AppCompatActivity() {
         binding.cardPublicidad.setOnClickListener { mostrarInfoEspecialista(AgentAvatarView.Role.PUBLICIDAD) }
     }
 
-    /** Ficha de solo lectura para los 3 especialistas: nunca habilita chat directo con el usuario. */
     private fun mostrarInfoEspecialista(role: AgentAvatarView.Role) {
         val status = lastTeamState[role.key]
         val ultima = lastDelegations.lastOrNull { it.agente.equals(role.key, ignoreCase = true) }
@@ -158,7 +183,7 @@ class ProjectChatActivity : AppCompatActivity() {
         applySpecialistPill(binding.publicidadStatus, pub, AgentAvatarView.Role.PUBLICIDAD.primaryColor)
     }
 
-    private fun applySpecialistPill(view: android.widget.TextView, info: AgentStatusInfo, activeColor: Int) {
+    private fun applySpecialistPill(view: TextView, info: AgentStatusInfo, activeColor: Int) {
         view.text = info.etiquetaCorta()
         view.setTextColor(
             when (info.estado) {
@@ -172,19 +197,23 @@ class ProjectChatActivity : AppCompatActivity() {
     private fun renderLiveThinking(traza: List<AgentTraceStep>, activeFallback: String = "Orquestador analizando el proyecto…") {
         binding.projectThinkingCard.visibility = View.VISIBLE
         val ultimo = traza.lastOrNull()
-        binding.projectThinkingTitle.text = when {
-            ultimo == null -> "PENSANDO…"
-            ultimo.tipo == "web" -> "NAVEGANDO EN INTERNET…"
-            ultimo.tipo == "github" -> "TRABAJANDO EN GITHUB…"
-            ultimo.tipo == "watchdog" -> "WATCHDOG REACTIVANDO AGENTE…"
-            ultimo.tipo == "delegacion" -> "EQUIPO EN EJECUCIÓN…"
+        binding.projectThinkingTitle.text = when (ultimo?.tipo) {
+            "web" -> "NAVEGANDO EN INTERNET…"
+            "github" -> "TRABAJANDO EN GITHUB…"
+            "hostinger" -> "CONSULTANDO HOSTINGER…"
+            "redes" -> "TRABAJANDO EN REDES…"
+            "api" -> "CONSULTANDO API EXTERNA…"
+            "watchdog" -> "WATCHDOG REACTIVANDO AGENTE…"
+            "delegacion" -> "EQUIPO EN EJECUCIÓN…"
             else -> "PENSANDO…"
         }
         binding.projectThinkingDetail.text = ultimo?.let {
             listOf(it.titulo, it.detalle).filter { s -> s.isNotBlank() }.joinToString(" · ")
         }?.ifBlank { activeFallback } ?: activeFallback
 
-        val miniSteps = traza.filter { it.tipo == "web" || it.tipo == "github" || it.tipo == "watchdog" || it.tipo == "delegacion" }
+        val miniSteps = traza.filter {
+            it.tipo in setOf("web", "github", "hostinger", "redes", "api", "watchdog", "delegacion")
+        }
         if (miniSteps.isNotEmpty()) {
             binding.projectThinkingMiniScroll.visibility = View.VISIBLE
             TraceViewHelper.populateMiniCards(this, binding.projectThinkingMiniStrip, miniSteps, compact = true)
@@ -219,7 +248,7 @@ class ProjectChatActivity : AppCompatActivity() {
         adapter.submitList(messages.toList())
         binding.projectChatRecyclerView.scrollToPosition(messages.size - 1)
         if (!backend.isConfigured() || !backend.isOnline(this)) {
-            responder("Sin conexión con ME2 ahora. Tu mensaje quedó guardado en este proyecto.", emptyList(), emptyList(), null)
+            responder("Sin conexión con ME2 ahora. Tu mensaje quedó guardado en este proyecto.", emptyList(), emptyList(), emptyList(), null)
             return
         }
         busy = true
@@ -231,6 +260,7 @@ class ProjectChatActivity : AppCompatActivity() {
         val proyecto = store.get(session.id, projectId) ?: return
         val previo = proyecto.copy(historial = proyecto.historial.dropLast(1))
         val ghToken = if (previo.repo.isNotBlank() && GitHubAccount.conectado(this)) GitHubAccount.token(this) else null
+        val conectoresJson = connectorsStore.toBackendJson(previo.enabledConnectors)
 
         thread(name = "me2-project-team") {
             val gh = if (previo.repo.isNotBlank() && GitHubAccount.conectado(this)) {
@@ -239,10 +269,21 @@ class ProjectChatActivity : AppCompatActivity() {
                 val contenidos = runCatching { contenidosMencionados(previo, base, texto) }.getOrDefault(org.json.JSONArray())
                 if (contenidos.length() > 0) JSONObject((base ?: JSONObject()).toString()).put("contenidos", contenidos) else base
             } else null
-            val projectJson = ProjectStore.backendJson(previo, gh)
+            val projectJson = ProjectStore.backendJson(previo, gh).apply {
+                if (conectoresJson != null) put("conectores", conectoresJson)
+            }
 
-            // 1. Intenta el flujo asíncrono con polling en vivo (/proyectos/equipo/iniciar + /estado/:jobId)
-            val jobInit = runCatching { backend.startProjectTeamJob(session, texto, projectJson, githubToken = ghToken, autoCommit = false) }
+            // 1. Flujo asíncrono con polling en vivo
+            val jobInit = runCatching {
+                backend.startProjectTeamJob(
+                    session = session,
+                    message = texto,
+                    proyecto = projectJson,
+                    githubToken = ghToken,
+                    autoCommit = false,
+                    conectores = conectoresJson
+                )
+            }
             if (jobInit.isSuccess && jobInit.getOrNull()?.jobId?.isNotBlank() == true) {
                 val startSnap = jobInit.getOrThrow()
                 runOnUiThread {
@@ -277,16 +318,16 @@ class ProjectChatActivity : AppCompatActivity() {
                     if (snap != null && snap.estado == "listo" && !snap.reply.isNullOrBlank()) {
                         lastDelegations = snap.delegaciones
                         renderTeamState(snap.equipoEstado)
-                        responder(snap.reply, snap.traza, snap.cambiosRepo, snap.reporteAgentePrincipal)
+                        responder(snap.reply, snap.traza, snap.cambiosRepo, snap.accionesExternas, snap.reporteAgentePrincipal)
                     } else {
                         renderTeamState(emptyMap())
-                        responder("No pude completar la respuesta del equipo ahora. Probá de nuevo en un momento.", snap?.traza.orEmpty(), emptyList(), null)
+                        responder("No pude completar la respuesta del equipo ahora. Probá de nuevo en un momento.", snap?.traza.orEmpty(), emptyList(), emptyList(), null)
                     }
                 }
                 return@thread
             }
 
-            // 2. Fallback compatible a /chat si el servidor aún no expone el endpoint de polling
+            // 2. Fallback compatible a /chat
             val memoria = LocalMemoryStore(this).load(session.id)
             val r = runCatching { backend.sendChat(session, memoria, texto, proyecto = projectJson) }
             runOnUiThread {
@@ -298,16 +339,15 @@ class ProjectChatActivity : AppCompatActivity() {
                 r.onSuccess { res ->
                     lastDelegations = res.delegaciones
                     renderTeamState(res.equipoEstado)
-                    responder(res.reply, res.traza, res.cambiosRepo, res.reporteAgentePrincipal)
+                    responder(res.reply, res.traza, res.cambiosRepo, res.accionesExternas, res.reporteAgentePrincipal)
                 }.onFailure {
                     renderTeamState(emptyMap())
-                    responder("No pude responder ahora. Probá de nuevo en un momento.", emptyList(), emptyList(), null)
+                    responder("No pude responder ahora. Probá de nuevo en un momento.", emptyList(), emptyList(), emptyList(), null)
                 }
             }
         }
     }
 
-    /** Rutas de archivos mencionadas en el mensaje (o en los últimos turnos) que se leen del repositorio. */
     private fun contenidosMencionados(p: Me2Project, base: JSONObject?, texto: String): org.json.JSONArray {
         val out = org.json.JSONArray()
         val contexto = (p.historial.takeLast(4).joinToString(" ") { it.text } + " " + texto)
@@ -329,7 +369,9 @@ class ProjectChatActivity : AppCompatActivity() {
         return out
     }
 
-    data class Propuesta(val ruta: String, val mensaje: String, val contenido: String)
+    // ---------------- Vista previa real: GitHub + HTML WebView sandboxed ----------------
+
+    data class Propuesta(val ruta: String, val mensaje: String, val contenido: String, val agente: String = "backend")
 
     private fun extraerPropuesta(reply: String): Pair<String, Propuesta?> {
         val m = Regex("""<<<ME2_ARCHIVO\s+ruta="([^"]+)"(?:\s+mensaje="([^"]*)")?\s*>>>\r?\n?([\s\S]*?)\r?\n?<<<FIN_ME2_ARCHIVO>>>""").find(reply)
@@ -338,24 +380,58 @@ class ProjectChatActivity : AppCompatActivity() {
         return visible to Propuesta(m.groupValues[1].trim().trim('/'), m.groupValues[2].trim(), m.groupValues[3])
     }
 
+    private fun esHtmlPreviewable(ruta: String, contenido: String): Boolean {
+        val low = ruta.lowercase(Locale.getDefault())
+        if (low.endsWith(".html") || low.endsWith(".htm")) return true
+        val head = contenido.take(400).lowercase(Locale.getDefault())
+        return head.contains("<!doctype html") || head.contains("<html")
+    }
+
+    private fun abrirVistaPreviaHtml(titulo: String, htmlContent: String) {
+        val webView = WebView(this).apply {
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptEnabled = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420))
+            loadDataWithBaseURL("https://preview.local/", htmlContent, "text/html", "UTF-8", null)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Vista previa: " + titulo)
+            .setView(webView)
+            .setPositiveButton("Cerrar") { _, _ -> webView.destroy() }
+            .setOnDismissListener { runCatching { webView.destroy() } }
+            .show()
+    }
+
     private fun mostrarPropuesta(pr: Propuesta) {
         val repo = store.get(session.id, projectId)?.repo.orEmpty()
         if (repo.isBlank() || pr.ruta.isBlank() || pr.ruta.contains("..")) return
-        val vista = android.widget.TextView(this).apply {
+        val vista = TextView(this).apply {
             text = pr.contenido
             typeface = android.graphics.Typeface.MONOSPACE
             textSize = 11f
             setTextIsSelectable(true)
-            val pad = (12 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, pad / 2)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
         }
-        AlertDialog.Builder(this)
+        val b = AlertDialog.Builder(this)
             .setTitle("Cambio propuesto: " + pr.ruta)
             .setMessage("Repositorio " + repo + ". Se guarda en GitHub solo si confirmás.")
-            .setView(android.widget.ScrollView(this).apply { addView(vista) })
+            .setView(ScrollView(this).apply { addView(vista) })
             .setNegativeButton("Descartar", null)
             .setPositiveButton("Confirmar y guardar") { _, _ -> confirmarPropuesta(repo, pr) }
-            .show()
+
+        if (esHtmlPreviewable(pr.ruta, pr.contenido)) {
+            b.setNeutralButton("Vista previa", null)
+            val dlg = b.create()
+            dlg.setOnShowListener {
+                dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    abrirVistaPreviaHtml(pr.ruta, pr.contenido)
+                }
+            }
+            dlg.show()
+        } else {
+            b.show()
+        }
     }
 
     private fun confirmarPropuesta(repo: String, pr: Propuesta) {
@@ -365,14 +441,318 @@ class ProjectChatActivity : AppCompatActivity() {
         }
         thread(name = "me2-repo-propuesta") {
             val r = runCatching {
-                val sha = GitHubAccount.shaArchivo(this, repo, pr.ruta)
-                GitHubAccount.guardarArchivo(this, repo, pr.ruta, pr.contenido, pr.mensaje.ifBlank { "Actualizar " + pr.ruta + " desde ME2" }, sha)
-                sha == null
+                val previo = runCatching { GitHubAccount.leerArchivoRepo(this, repo, pr.ruta) }.getOrNull()
+                val sha = previo?.sha
+                val msg = pr.mensaje.ifBlank { "Actualizar " + pr.ruta + " desde ME2" }
+                GitHubAccount.guardarArchivo(this, repo, pr.ruta, pr.contenido, msg, sha)
+                Triple(sha == null, previo?.texto, msg)
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                r.onSuccess { creado -> responderLocal((if (creado) "Creé " else "Guardé ") + "«" + pr.ruta + "» en GitHub (" + repo + ").") }
-                    .onFailure { responderLocal("No pude guardar «" + pr.ruta + "» en GitHub. " + GitHubAccount.mensajeError(it)) }
+                r.onSuccess { (creado, prevContent, msg) ->
+                    historyStore.add(
+                        session.id,
+                        ProjectHistoryEntry(
+                            projectId = projectId,
+                            agente = pr.agente,
+                            servicio = "github",
+                            titulo = (if (creado) "Creó " else "Editó ") + pr.ruta,
+                            detalle = msg,
+                            repo = repo,
+                            path = pr.ruta,
+                            previousContent = prevContent,
+                            existedBefore = !creado,
+                            undoable = true
+                        )
+                    )
+                    responderLocal((if (creado) "Creé " else "Guardé ") + "«" + pr.ruta + "» en GitHub (" + repo + ").")
+                }.onFailure {
+                    responderLocal("No pude guardar «" + pr.ruta + "» en GitHub. " + GitHubAccount.mensajeError(it))
+                }
+            }
+        }
+    }
+
+    // ---------------- Vista previa real: Acciones Externas (Mockup Social + Conectores) ----------------
+
+    private fun resaltarHashtags(texto: String, color: Int): SpannableString {
+        val sp = SpannableString(texto)
+        Regex("""#\w+""").findAll(texto).forEach { m ->
+            sp.setSpan(ForegroundColorSpan(color), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sp
+    }
+
+    private fun mostrarAccionExterna(accion: ExternalActionProposal) {
+        val isMeta = accion.tipoAccion == "meta_publicar"
+        val isX = accion.tipoAccion == "x_publicar"
+        val bodyText = accion.payload.optString("message").ifBlank {
+            accion.payload.optString("text").ifBlank { accion.payload.optString("texto") }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(6))
+        }
+
+        if (isMeta || isX) {
+            // Mockup de publicación en redes sociales
+            val accent = if (isMeta) Color.parseColor("#1877F2") else Color.parseColor("#1D9BF0")
+            val cardBg = GradientDrawable().apply {
+                setColor(if (isX) Color.parseColor("#0D1117") else Color.parseColor("#111A24"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), accent)
+            }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardBg
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val badge = TextView(this).apply {
+                text = if (isMeta) "f / IG" else "𝕏"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(6).toFloat() }
+            }
+            val accountCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), 0, 0, 0)
+            }
+            val cfg = connectorsStore.load()
+            val targetName = if (isMeta) {
+                if (cfg.metaPageId.isNotBlank()) "Página Meta · ID ${cfg.metaPageId}" else "Meta (Facebook / Instagram)"
+            } else {
+                "Cuenta conectada en X"
+            }
+            accountCol.addView(TextView(this).apply {
+                text = targetName
+                textSize = 12.5f
+                setTextColor(Color.WHITE)
+            })
+            accountCol.addView(TextView(this).apply {
+                text = "Ahora · Borrador (sin publicar)"
+                textSize = 10f
+                setTextColor(Color.parseColor("#9AAEAC"))
+            })
+            header.addView(badge); header.addView(accountCol)
+            card.addView(header)
+
+            card.addView(TextView(this).apply {
+                text = resaltarHashtags(bodyText.ifBlank { accion.resumen }, accent)
+                textSize = 13.5f
+                setTextColor(Color.parseColor("#F4FFFE"))
+                setPadding(0, dp(10), 0, dp(4))
+            })
+            root.addView(card)
+
+            AlertDialog.Builder(this)
+                .setTitle("Vista previa de publicación")
+                .setView(ScrollView(this).apply { addView(root) })
+                .setNegativeButton("Descartar", null)
+                .setPositiveButton("Confirmar y publicar") { _, _ -> ejecutarAccionConfirmada(accion) }
+                .show()
+        } else {
+            // Vista previa limpia para Hostinger / Cloudflare / API personalizada
+            val detail = buildString {
+                append("Servicio: ").append(accion.servicio)
+                append("\nAcción: ").append(accion.resumen)
+                append("\nMétodo: ").append(accion.metodo)
+                if (accion.ruta.isNotBlank()) append(" ").append(accion.ruta)
+                if (accion.payload.length() > 0) append("\n\nDatos:\n").append(accion.payload.toString(2))
+            }
+            root.addView(TextView(this).apply {
+                text = detail
+                textSize = 12f
+                typeface = android.graphics.Typeface.MONOSPACE
+            })
+            AlertDialog.Builder(this)
+                .setTitle("Confirmar acción externa")
+                .setView(ScrollView(this).apply { addView(root) })
+                .setNegativeButton("Descartar", null)
+                .setPositiveButton("Confirmar y ejecutar") { _, _ -> ejecutarAccionConfirmada(accion) }
+                .show()
+        }
+    }
+
+    private fun ejecutarAccionConfirmada(accion: ExternalActionProposal) {
+        val proyecto = store.get(session.id, projectId)
+        val conectoresJson = connectorsStore.toBackendJson(proyecto?.enabledConnectors ?: emptyList())
+        Toast.makeText(this, "Ejecutando en ${accion.servicio}…", Toast.LENGTH_SHORT).show()
+        thread(name = "me2-ext-exec") {
+            val res = runCatching { backend.executeExternalAction(session, accion, conectoresJson) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                res.onSuccess { exec ->
+                    if (exec.ok) {
+                        val srv = when (accion.tipoAccion) {
+                            "meta_publicar" -> "meta"
+                            "x_publicar" -> "x"
+                            "hostinger_escribir" -> "hostinger"
+                            "cloudflare_escribir" -> "cloudflare"
+                            else -> "api"
+                        }
+                        val undoable = (srv == "meta" || srv == "x") && exec.externalId.isNotBlank()
+                        historyStore.add(
+                            session.id,
+                            ProjectHistoryEntry(
+                                projectId = projectId,
+                                agente = accion.agente,
+                                servicio = srv,
+                                titulo = "${accion.servicio}: ${accion.resumen}",
+                                detalle = exec.detalle,
+                                externalId = exec.externalId,
+                                undoable = undoable
+                            )
+                        )
+                        responderLocal("Listo (${accion.servicio}): ${exec.detalle}")
+                    } else {
+                        responderLocal("No se pudo ejecutar en ${accion.servicio}: ${exec.detalle}")
+                    }
+                }.onFailure { err ->
+                    responderLocal("Error ejecutando en ${accion.servicio}: ${err.message ?: "sin conexión"}")
+                }
+            }
+        }
+    }
+
+    // ---------------- Historial con Deshacer ----------------
+
+    private fun mostrarHistorial() {
+        val entries = historyStore.list(session.id, projectId)
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Historial del proyecto")
+                .setMessage("Todavía no hay acciones confirmadas en este proyecto. Acá vas a ver commits de GitHub y acciones de Conectores, con opción de Deshacer cuando sea reversible.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        lateinit var dialogRef: AlertDialog
+
+        for (e in entries.take(25)) {
+            val itemBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#0B1719"))
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#1D2C2E"))
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = itemBg
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            val meta = "${fmt.format(Date(e.ts))} · ${e.servicio.uppercase(Locale.getDefault())} · ${e.agente}" +
+                if (e.undone) " · DESHECHO" else ""
+            row.addView(TextView(this).apply {
+                text = meta
+                textSize = 10f
+                setTextColor(if (e.undone) Color.parseColor("#5A6768") else Color.parseColor("#2AE6D4"))
+            })
+            row.addView(TextView(this).apply {
+                text = e.titulo
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#F4FFFE"))
+                setPadding(0, dp(2), 0, 0)
+            })
+            if (e.detalle.isNotBlank()) {
+                row.addView(TextView(this).apply {
+                    text = e.detalle
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#9AAEAC"))
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            if (e.undoable && !e.undone) {
+                row.addView(TextView(this).apply {
+                    text = "DESHACER"
+                    textSize = 10.5f
+                    setTextColor(Color.parseColor("#FF6C74"))
+                    setPadding(0, dp(6), dp(8), dp(2))
+                    setOnClickListener {
+                        AlertDialog.Builder(this@ProjectChatActivity)
+                            .setTitle("¿Deshacer esta acción?")
+                            .setMessage(e.titulo)
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Sí, deshacer") { _, _ ->
+                                dialogRef.dismiss()
+                                ejecutarDeshacer(e)
+                            }
+                            .show()
+                    }
+                })
+            }
+            box.addView(row)
+        }
+
+        dialogRef = AlertDialog.Builder(this)
+            .setTitle("Historial del proyecto (${entries.size})")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Cerrar", null)
+            .create()
+        dialogRef.show()
+    }
+
+    private fun ejecutarDeshacer(entry: ProjectHistoryEntry) {
+        if (entry.servicio == "github") {
+            if (!GitHubAccount.conectado(this)) {
+                Toast.makeText(this, "Conectá tu GitHub para deshacer este cambio.", Toast.LENGTH_LONG).show()
+                return
+            }
+            Toast.makeText(this, "Revirtiendo ${entry.path} en GitHub…", Toast.LENGTH_SHORT).show()
+            thread(name = "me2-undo-gh") {
+                val r = runCatching {
+                    val freshSha = GitHubAccount.shaArchivo(this, entry.repo, entry.path)
+                        ?: throw IllegalStateException("El archivo ya no existe en GitHub.")
+                    if (entry.existedBefore && entry.previousContent != null) {
+                        GitHubAccount.guardarArchivo(this, entry.repo, entry.path, entry.previousContent, "Revert: " + entry.path, freshSha)
+                        "Revertí «${entry.path}» a su versión anterior en GitHub."
+                    } else {
+                        GitHubAccount.eliminarArchivo(this, entry.repo, entry.path, "Revert: eliminar " + entry.path, freshSha)
+                        "Eliminé el archivo creado «${entry.path}» en GitHub."
+                    }
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    r.onSuccess { msg ->
+                        historyStore.markUndone(session.id, projectId, entry.id)
+                        responderLocal(msg)
+                    }.onFailure { err ->
+                        responderLocal("No pude deshacer en GitHub: " + GitHubAccount.mensajeError(err))
+                    }
+                }
+            }
+        } else if ((entry.servicio == "meta" || entry.servicio == "x") && entry.externalId.isNotBlank()) {
+            val proyecto = store.get(session.id, projectId)
+            val conectoresJson = connectorsStore.toBackendJson(proyecto?.enabledConnectors ?: emptyList())
+            Toast.makeText(this, "Eliminando publicación en ${entry.servicio.uppercase()}…", Toast.LENGTH_SHORT).show()
+            thread(name = "me2-undo-social") {
+                val res = runCatching { backend.undoExternalAction(session, entry.servicio, entry.externalId, conectoresJson) }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    res.onSuccess { u ->
+                        if (u.ok) {
+                            historyStore.markUndone(session.id, projectId, entry.id)
+                            responderLocal("Deshecho (${entry.servicio.uppercase()}): ${u.detalle}")
+                        } else {
+                            responderLocal("No se pudo deshacer: ${u.detalle}")
+                        }
+                    }.onFailure { err ->
+                        responderLocal("Error al deshacer: ${err.message ?: "sin conexión"}")
+                    }
+                }
             }
         }
     }
@@ -388,6 +768,7 @@ class ProjectChatActivity : AppCompatActivity() {
         textoOriginal: String,
         traza: List<AgentTraceStep>,
         cambiosRepo: List<RepoChangeProposal>,
+        accionesExternas: List<ExternalActionProposal>,
         reportePrincipal: String?
     ) {
         val (texto, propuestaTexto) = extraerPropuesta(textoOriginal)
@@ -400,26 +781,27 @@ class ProjectChatActivity : AppCompatActivity() {
         adapter.submitList(messages.toList())
         binding.projectChatRecyclerView.scrollToPosition(messages.size - 1)
 
-        // Guardar reporte del Orquestador para el agente principal de ME2
         val proyectoActual = store.get(session.id, projectId)
         if (!reportePrincipal.isNullOrBlank() && proyectoActual != null) {
             reportsStore.addReport(session.id, proyectoActual.id, proyectoActual.nombre, reportePrincipal)
         }
 
-        // Mostrar confirmación de cambios propuestos en GitHub (priorizando cambiosRepo estructurados)
+        // 1. Cambios propuestos en GitHub (con Vista Previa HTML si corresponde)
         val pendientes = cambiosRepo.filter { !it.autoCommitAplicado }
         if (pendientes.isNotEmpty()) {
             val primero = pendientes.first()
-            mostrarPropuesta(Propuesta(primero.ruta, primero.mensaje, primero.contenido))
+            mostrarPropuesta(Propuesta(primero.ruta, primero.mensaje, primero.contenido, primero.agente))
         } else {
             propuestaTexto?.let { mostrarPropuesta(it) }
         }
+
+        // 2. Acciones externas propuestas (mockup social / confirmación obligatoria)
+        accionesExternas.firstOrNull()?.let { mostrarAccionExterna(it) }
     }
 
     private fun editarNotas() {
         val p = store.get(session.id, projectId) ?: return
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
         val desc = EditText(this).apply { hint = "Descripción"; setText(p.descripcion) }
         val notas = EditText(this).apply { hint = "Notas e instrucciones del proyecto"; setText(p.notas); minLines = 3 }
         box.addView(desc); box.addView(notas)

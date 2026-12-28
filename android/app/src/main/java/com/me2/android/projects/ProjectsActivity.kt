@@ -41,7 +41,8 @@ class ProjectsActivity : AppCompatActivity() {
         setContentView(binding.root)
         store = ProjectStore(this)
         binding.projectsBack.setOnClickListener { finish() }
-        binding.newProjectButton.setOnClickListener { dialogProyecto(null) }
+        binding.newProjectButton.setOnClickListener { iniciarWizardNuevoProyecto() }
+        binding.projectsConnectorsButton.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
         binding.githubButton.setOnClickListener { onGithubButton() }
         binding.githubManualButton.setOnClickListener { dialogGithubManual() }
         binding.githubDisconnectButton.setOnClickListener { GitHubAccount.desconectar(this); repos = emptyList(); renderGithub() }
@@ -231,6 +232,222 @@ class ProjectsActivity : AppCompatActivity() {
     }
 
     private fun alcanzaInternet(): Boolean = alcanza("https://api.github.com/")
+
+    /** Asistente guiado en 3 pasos liderado por el Agente Orquestador para crear un nuevo proyecto. */
+    private fun iniciarWizardNuevoProyecto() {
+        val uid = session?.id ?: return
+        var nombre = ""
+        var descripcion = ""
+        var tipoSeleccionado = "Web"
+        var repoSeleccionado = ""
+        var crearRepoNuevo = false
+        val conectoresElegidos = LinkedHashSet<String>()
+        val cfg = ConnectorsStore(this).load()
+        cfg.configuredKeys().forEach { conectoresElegidos += it.first }
+
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+        lateinit var paso1: () -> Unit
+        lateinit var paso2: () -> Unit
+        lateinit var paso3: () -> Unit
+
+        paso1 = {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), 0) }
+            val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val avatar = AgentAvatarView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                configure(AgentAvatarView.Role.ORQUESTADOR, AgentAvatarView.State.WORKING)
+            }
+            val prompt = TextView(this).apply {
+                text = "Hola, soy el Orquestador. ¿Qué querés construir hoy?"
+                textSize = 13f
+                setPadding(dp(10), 0, 0, 0)
+            }
+            header.addView(avatar); header.addView(prompt); box.addView(header)
+
+            val nombreIn = EditText(this).apply { hint = "Nombre del proyecto (ej: Tienda Kyoshi)"; setText(nombre); setSingleLine(true) }
+            val ideaIn = EditText(this).apply { hint = "Contame la idea o meta en 1 o 2 frases"; setText(descripcion); minLines = 2; maxLines = 4 }
+            box.addView(nombreIn); box.addView(ideaIn)
+
+            box.addView(TextView(this).apply { text = "Tipo de proyecto:"; textSize = 11.5f; setPadding(0, dp(8), 0, dp(4)) })
+            val tipos = listOf("Web", "App", "API / Backend", "Campaña / Negocio")
+            val chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val chipViews = mutableListOf<Pair<String, TextView>>()
+            fun refreshChips() {
+                chipViews.forEach { (label, tv) ->
+                    val active = label == tipoSeleccionado
+                    tv.setTextColor(if (active) Color.parseColor("#030506") else Color.parseColor("#2AE6D4"))
+                    tv.setBackgroundColor(if (active) Color.parseColor("#2AE6D4") else Color.parseColor("#102224"))
+                }
+            }
+            for (t in tipos) {
+                val tv = TextView(this).apply {
+                    text = t
+                    textSize = 10f
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                    setOnClickListener { tipoSeleccionado = t; refreshChips() }
+                }
+                chipViews += t to tv
+                chipsRow.addView(tv)
+            }
+            refreshChips()
+            box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chipsRow) })
+
+            AlertDialog.Builder(this)
+                .setTitle("Paso 1/3 · Qué querés construir")
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Siguiente ›") { _, _ ->
+                    val n = nombreIn.text.toString().trim()
+                    if (n.isEmpty()) {
+                        Toast.makeText(this, "Poné un nombre para el proyecto.", Toast.LENGTH_SHORT).show()
+                        paso1()
+                        return@setPositiveButton
+                    }
+                    nombre = n
+                    descripcion = ideaIn.text.toString().trim()
+                    paso2()
+                }
+                .show()
+        }
+
+        paso2 = {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), 0) }
+            val ghConectado = GitHubAccount.conectado(this)
+            box.addView(TextView(this).apply {
+                text = if (ghConectado) "Vinculá un repositorio existente, creá uno nuevo privado o seguí sin repo por ahora."
+                else "Podés escribir un repo (usuario/repo) o seguir sin repo por ahora. Conectá GitHub en Proyectos o Conectores cuando quieras."
+                textSize = 12f
+            })
+            val repoIn = EditText(this).apply {
+                hint = "usuario/repo (opcional)"
+                setText(repoSeleccionado)
+                setSingleLine(true)
+            }
+            box.addView(repoIn)
+
+            if (repos.isNotEmpty()) {
+                val opciones = listOf("Elegir de tus repos…") + repos.map { it.fullName }
+                val sp = Spinner(this).apply {
+                    adapter = ArrayAdapter(this@ProjectsActivity, android.R.layout.simple_spinner_dropdown_item, opciones)
+                    onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                            if (pos > 0) repoIn.setText(opciones[pos])
+                        }
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    }
+                }
+                box.addView(sp)
+            }
+
+            val cbCrear = android.widget.CheckBox(this).apply {
+                text = "Crear repo nuevo privado en mi GitHub al finalizar"
+                isChecked = crearRepoNuevo
+                visibility = if (ghConectado) View.VISIBLE else View.GONE
+            }
+            box.addView(cbCrear)
+
+            AlertDialog.Builder(this)
+                .setTitle("Paso 2/3 · GitHub")
+                .setView(box)
+                .setNegativeButton("‹ Atrás") { _, _ -> paso1() }
+                .setNeutralButton("Sin repo por ahora") { _, _ ->
+                    repoSeleccionado = ""
+                    crearRepoNuevo = false
+                    paso3()
+                }
+                .setPositiveButton("Siguiente ›") { _, _ ->
+                    repoSeleccionado = repoIn.text.toString().trim()
+                    crearRepoNuevo = cbCrear.isChecked && ghConectado
+                    paso3()
+                }
+                .show()
+        }
+
+        fun finalizarProyecto() {
+            val notasIniciales = "Tipo de proyecto: $tipoSeleccionado."
+            val enabledList = conectoresElegidos.toList()
+            val crearEnGithub = crearRepoNuevo && GitHubAccount.conectado(this)
+            if (crearEnGithub) {
+                Toast.makeText(this, "Creando repositorio privado en GitHub…", Toast.LENGTH_SHORT).show()
+                thread(name = "me2-create-repo") {
+                    val created = runCatching { GitHubAccount.crearRepo(this, nombre, descripcion, privado = true) }
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        val repoFinal = created.getOrElse {
+                            Toast.makeText(this, "No pude crear el repo: " + GitHubAccount.mensajeError(it), Toast.LENGTH_LONG).show()
+                            repoSeleccionado
+                        }
+                        abrirProyectoCreado(uid, nombre, descripcion, repoFinal, notasIniciales, tipoSeleccionado, enabledList)
+                    }
+                }
+            } else {
+                abrirProyectoCreado(uid, nombre, descripcion, repoSeleccionado, notasIniciales, tipoSeleccionado, enabledList)
+            }
+        }
+
+        paso3 = {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), 0) }
+            val currentCfg = ConnectorsStore(this).load()
+            val disponibles = currentCfg.configuredKeys()
+            if (disponibles.isEmpty()) {
+                box.addView(TextView(this).apply {
+                    text = "Todavía no configuraste conectores (Hostinger, Meta, X, Cloudflare o APIs). Podés crear el proyecto igual y agregarlos después desde CONECTORES."
+                    textSize = 12f
+                })
+            } else {
+                box.addView(TextView(this).apply {
+                    text = "Elegí qué conectores puede usar el equipo en «$nombre»:"
+                    textSize = 12f
+                    setPadding(0, 0, 0, dp(6))
+                })
+                disponibles.forEach { (key, label) ->
+                    val cb = android.widget.CheckBox(this).apply {
+                        text = label
+                        isChecked = key in conectoresElegidos || conectoresElegidos.isEmpty()
+                        setOnCheckedChangeListener { _, checked ->
+                            if (checked) conectoresElegidos += key else conectoresElegidos -= key
+                        }
+                    }
+                    box.addView(cb)
+                }
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("Paso 3/3 · Conectores del proyecto")
+                .setView(box)
+                .setNegativeButton("‹ Atrás") { _, _ -> paso2() }
+                .setNeutralButton("Configurar conectores") { _, _ ->
+                    startActivity(Intent(this, ConnectorsActivity::class.java))
+                }
+                .setPositiveButton("Crear y abrir ›") { _, _ -> finalizarProyecto() }
+                .show()
+        }
+
+        paso1()
+    }
+
+    private fun abrirProyectoCreado(
+        uid: String,
+        nombre: String,
+        descripcion: String,
+        repo: String,
+        notas: String,
+        tipo: String,
+        enabledConnectors: List<String>
+    ) {
+        val creado = store.create(uid, nombre, descripcion, repo, notas, enabledConnectors)
+        val resumen = buildString {
+            append("¡Listo! Arranquemos con «").append(creado.nombre).append("» (").append(tipo).append(").")
+            if (creado.repo.isNotBlank()) append(" Repo vinculado: ").append(creado.repo).append(".")
+            if (enabledConnectors.isNotEmpty()) append(" Conectores habilitados: ").append(enabledConnectors.size).append(".")
+            append(" Soy tu Agente Orquestador y coordino a Backend, Frontend y Publicidad. ¿Qué querés que ataquemos primero?")
+        }
+        store.appendMessage(uid, creado.id, "assistant", resumen)
+        renderList()
+        startActivity(Intent(this, ProjectChatActivity::class.java).putExtra(ProjectChatActivity.EXTRA_ID, creado.id))
+    }
 
     /** Crear (existente == null) o editar/borrar un proyecto. */
     private fun dialogProyecto(existente: Me2Project?) {

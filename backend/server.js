@@ -6,6 +6,7 @@ import { rateLimit } from "express-rate-limit";
 
 import orquestadorChat from "./orquestador/orquestadorChat.js";
 import equipoAgentes from "./modulos/proyectos/equipoAgentes.js";
+import conectoresApi from "./modulos/proyectos/conectores.js";
 import proyectosChat from "./modulos/premium/proyectosChat.js";
 import dolphinClient from "./llm/dolphinClient.js";
 import opencodeBridge from "./herramientas/opencodeBridge.js";
@@ -638,6 +639,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     equipoEstado: resultado?.equipoEstado || null,
     delegaciones: resultado?.delegaciones || null,
     cambiosRepo: resultado?.cambiosRepo || null,
+    accionesExternas: resultado?.accionesExternas || null,
     reporteAgentePrincipal: resultado?.reporteAgentePrincipal || null,
     traza: resultado?.traza || null,
     debug: process.env.NODE_ENV === "development" ? resultado?.debug || null : undefined
@@ -646,7 +648,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
 
 // Equipo de 4 agentes de Proyectos (ejecución secuencial con estado y traza en vivo por polling)
 app.post("/proyectos/equipo/iniciar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
-  const { mensaje, proyecto, githubToken, autoCommit } = req.body || {};
+  const { mensaje, proyecto, githubToken, autoCommit, conectores } = req.body || {};
   if (typeof mensaje !== "string" || !mensaje.trim()) {
     return res.status(400).json({ ok: false, error: "Mensaje inválido" });
   }
@@ -666,7 +668,8 @@ app.post("/proyectos/equipo/iniciar", chatRateLimit, optionalAuth, identidadObli
     mensaje: mensaje.trim(),
     proyecto,
     githubToken: typeof githubToken === "string" ? githubToken.trim() : "",
-    autoCommit: autoCommit === true
+    autoCommit: autoCommit === true,
+    conectores: conectores || proyecto?.conectores || null
   });
   return res.status(202).json({ ok: true, ...job });
 }));
@@ -676,6 +679,24 @@ app.get("/proyectos/equipo/estado/:jobId", optionalAuth, identidadObligatoria, (
   if (!job) return res.status(404).json({ ok: false, error: "Trabajo no encontrado" });
   return res.json({ ok: true, ...job });
 });
+
+app.post("/proyectos/conectores/probar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { tipo, config } = req.body || {};
+  const resultado = await conectoresApi.probarConector({ tipo, config });
+  return res.status(resultado.ok ? 200 : 400).json(resultado);
+}));
+
+app.post("/proyectos/conectores/ejecutar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { accion, conectores } = req.body || {};
+  const resultado = await conectoresApi.ejecutarAccionExterna({ accion, conectores });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+app.post("/proyectos/conectores/deshacer", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { servicio, externalId, conectores } = req.body || {};
+  const resultado = await conectoresApi.deshacerAccionExterna({ servicio, externalId, conectores });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
 
 app.get("/proyectos/reportes", optionalAuth, identidadObligatoria, (req, res) => {
   const reportes = equipoAgentes.obtenerReportesPendientes(req.identidad);

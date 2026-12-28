@@ -118,6 +118,9 @@ object TraceViewHelper {
     private fun accentColorFor(step: AgentTraceStep): Int = when (step.tipo) {
         "web" -> Color.parseColor("#38BDF8")
         "github" -> Color.parseColor("#10B981")
+        "hostinger" -> Color.parseColor("#8B5CF6")
+        "redes" -> Color.parseColor("#EC4899")
+        "api" -> Color.parseColor("#06B6D4")
         "watchdog" -> Color.parseColor("#F59E0B")
         "delegacion" -> when (step.agente) {
             "backend" -> Color.parseColor("#10B981")
@@ -135,6 +138,9 @@ object TraceViewHelper {
             "commit" -> "GITHUB · COMMIT"
             else -> "GITHUB · CAMBIO"
         }
+        "hostinger" -> if (step.accion == "proponer") "HOSTINGER · PROPUESTA" else "HOSTINGER"
+        "redes" -> if (step.accion == "proponer") "REDES · BORRADOR" else "REDES"
+        "api" -> if (step.accion == "proponer") "API · PROPUESTA" else "API"
         "watchdog" -> "WATCHDOG"
         "delegacion" -> step.agente.uppercase()
         else -> "PENSÓ"

@@ -135,6 +135,60 @@ data class RepoChangeProposal(
     }
 }
 
+data class ExternalActionProposal(
+    val id: String,
+    val agente: String,
+    val servicio: String,
+    val tipoAccion: String,
+    val resumen: String,
+    val metodo: String = "POST",
+    val ruta: String = "",
+    val apiNombre: String = "",
+    val payload: JSONObject = JSONObject()
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("agente", agente)
+        .put("servicio", servicio)
+        .put("tipoAccion", tipoAccion)
+        .put("resumen", resumen)
+        .put("metodo", metodo)
+        .put("ruta", ruta)
+        .put("apiNombre", apiNombre)
+        .put("payload", payload)
+
+    companion object {
+        fun parseList(arr: JSONArray?): List<ExternalActionProposal> {
+            if (arr == null) return emptyList()
+            val out = mutableListOf<ExternalActionProposal>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val tipo = o.optString("tipoAccion", "").trim()
+                if (tipo.isBlank()) continue
+                out += ExternalActionProposal(
+                    id = o.optString("id", "ext-$i"),
+                    agente = o.optString("agente", "publicidad"),
+                    servicio = o.optString("servicio", tipo),
+                    tipoAccion = tipo,
+                    resumen = o.optString("resumen", "Acción externa propuesta"),
+                    metodo = o.optString("metodo", "POST"),
+                    ruta = o.optString("ruta", ""),
+                    apiNombre = o.optString("apiNombre", ""),
+                    payload = o.optJSONObject("payload") ?: JSONObject()
+                )
+            }
+            return out
+        }
+    }
+}
+
+data class ExternalExecResult(
+    val ok: Boolean,
+    val status: Int,
+    val detalle: String,
+    val externalId: String = ""
+)
+
 data class ProjectTeamJobStatus(
     val jobId: String,
     val estado: String, // "en_curso" | "listo" | "error"
@@ -143,6 +197,7 @@ data class ProjectTeamJobStatus(
     val reply: String? = null,
     val delegaciones: List<AgentDelegation> = emptyList(),
     val cambiosRepo: List<RepoChangeProposal> = emptyList(),
+    val accionesExternas: List<ExternalActionProposal> = emptyList(),
     val reporteAgentePrincipal: String? = null,
     val error: String? = null
 )

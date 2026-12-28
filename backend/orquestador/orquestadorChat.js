@@ -598,7 +598,8 @@ async function orquestador(mensajeUsuario, contexto = {}) {
         mensaje: mensajeUsuario,
         proyecto: contexto.proyecto,
         githubToken: typeof contexto.proyecto?.githubToken === "string" ? contexto.proyecto.githubToken : "",
-        autoCommit: contexto.proyecto?.autoCommit === true
+        autoCommit: contexto.proyecto?.autoCommit === true,
+        conectores: contexto.proyecto?.conectores || null
       });
       if (equipoResultado?.ok && equipoResultado.respuesta) {
         respuesta = equipoResultado.respuesta;
@@ -751,6 +752,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     equipoEstado: equipoResultado?.equipoEstado || null,
     delegaciones: equipoResultado?.delegaciones || null,
     cambiosRepo: equipoResultado?.cambiosRepo || null,
+    accionesExternas: equipoResultado?.accionesExternas || null,
     reporteAgentePrincipal: equipoResultado?.reporteAgentePrincipal || null,
     traza: equipoResultado?.traza || (trazaChat.length ? trazaChat : null),
     memoriaLocalDelta: memoriaLocalDelta && (memoriaLocalDelta.gustos.length || memoriaLocalDelta.disgustos.length || memoriaLocalDelta.ubicacion || memoriaLocalDelta.notas?.length)
