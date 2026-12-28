@@ -8,10 +8,14 @@ data class ChatMessage(
     val animateTypewriter: Boolean = false,
     /** Reacción emoji del avatar (solo burbujas del usuario). */
     val reaction: String? = null,
-    /** GIF inline: solo burbujas del avatar y solo en modo adulto (el usuario no envía GIFs). */
+    /** GIF inline: solo burbujas del avatar (generales y modo adulto con gating). */
     val gifUrl: String? = null,
     /** Transitorio (no se persiste): animar el pop-in de la reacción una sola vez. */
     val popReaction: Boolean = false,
     /** Traza opcional tipo Grok (pensamiento, búsquedas web, GitHub, delegaciones) para mostrar en pill colapsable. */
-    val trace: List<AgentTraceStep> = emptyList()
+    val trace: List<AgentTraceStep> = emptyList(),
+    /** Ruta local de imagen adjunta o generada (guardada en filesDir/chat_images/). */
+    val imagePath: String? = null,
+    /** URL remota opcional de imagen (respaldo si todavía no está descargada localmente). */
+    val imageUrl: String? = null
 )

@@ -235,6 +235,37 @@ class MainActivity : AppCompatActivity() {
                 }
         }
 
+    private var pendingChatImage: com.me2.android.data.ChatImageHelper.PreparedImage? = null
+
+    private val chatImagePicker =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            thread {
+                val prepared = runCatching { com.me2.android.data.ChatImageHelper.prepareOutgoingImage(this, uri) }.getOrNull()
+                runOnUiThread {
+                    if (prepared == null) {
+                        Toast.makeText(this, "No se pudo procesar la imagen", Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    pendingChatImage = prepared
+                    binding.pendingImageThumb.setImageBitmap(com.me2.android.data.ChatImageHelper.loadBitmap(prepared.localPath, 256))
+                    binding.pendingImageBar.visibility = View.VISIBLE
+                }
+            }
+        }
+
+    private val galleryLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode == RESULT_OK) {
+                val prompt = res.data?.getStringExtra(com.me2.android.ui.GeneratedGalleryActivity.EXTRA_VARIATION_PROMPT).orEmpty()
+                if (prompt.isNotBlank()) {
+                    binding.messageInput.setText(prompt)
+                    binding.messageInput.setSelection(prompt.length)
+                    binding.messageInput.requestFocus()
+                }
+            }
+        }
+
     /** Verificación de edad en curso (un pedido de permiso por vez). */
     private var ageAuthInFlight = false
 
@@ -620,12 +651,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupChat() {
-        chatAdapter = ChatAdapter(gifLoader = ::loadChatGif)
+        chatAdapter = ChatAdapter(
+            gifLoader = ::loadChatGif,
+            imageLoader = ::loadChatImage,
+            onImageClick = ::openImagePreviewDialog
+        )
         binding.chatRecyclerView.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
         }
         binding.chatRecyclerView.adapter = chatAdapter
         binding.sendButton.setOnClickListener { sendMessage() }
+        binding.attachImageButton.setOnClickListener { chatImagePicker.launch("image/*") }
+        binding.pendingImageRemoveButton.setOnClickListener { clearPendingImage() }
+        binding.chipExplainError.setOnClickListener { sendWithQuickChip("Explicame este error") }
+        binding.chipToCode.setOnClickListener { sendWithQuickChip("Convertilo en código") }
+        binding.chipDescribe.setOnClickListener { sendWithQuickChip("Describilo") }
+        binding.toProjectButton.setOnClickListener { openPassToProjectDialog() }
         // Tecla "enviar" del teclado: mismo flujo que el botón (envía y oculta el teclado).
         binding.messageInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -665,6 +706,10 @@ class MainActivity : AppCompatActivity() {
         binding.projectsButton.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             startActivity(android.content.Intent(this, com.me2.android.projects.ProjectsActivity::class.java))
+        }
+        binding.generatedGalleryButton.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+            galleryLauncher.launch(android.content.Intent(this, com.me2.android.ui.GeneratedGalleryActivity::class.java))
         }
         binding.profilePhotoFrame.setOnClickListener { profilePhotoPicker.launch("image/*") }
         binding.editProfileButton.setOnClickListener { profilePhotoPicker.launch("image/*") }
@@ -813,7 +858,13 @@ class MainActivity : AppCompatActivity() {
                 entry.text
             }
             val isMe2 = entry.role != "user"
-            val message = ChatMessage(text, isMe2, reaction = if (isMe2) null else entry.reaction)
+            val message = ChatMessage(
+                text = text,
+                fromMe2 = isMe2,
+                reaction = if (isMe2) null else entry.reaction,
+                gifUrl = if (isMe2) entry.gifUrl else null,
+                imagePath = entry.imagePath
+            )
             fullConversation += message
             if (entry.timestamp > memory.hiddenConversationThrough) visibleConversation += message
         }
@@ -823,12 +874,27 @@ class MainActivity : AppCompatActivity() {
         renderConversation()
     }
 
+    private fun clearPendingImage() {
+        pendingChatImage = null
+        binding.pendingImageThumb.setImageDrawable(null)
+        binding.pendingImageBar.visibility = View.GONE
+    }
+
+    private fun sendWithQuickChip(prompt: String) {
+        if (pendingChatImage == null) return
+        binding.messageInput.setText(prompt)
+        sendMessage()
+    }
+
     private fun sendMessage() {
         if (!binding.messageInput.isEnabled) return
-        val content = binding.messageInput.text?.toString()?.trim().orEmpty()
+        val attached = pendingChatImage
+        val rawContent = binding.messageInput.text?.toString()?.trim().orEmpty()
+        val content = if (rawContent.isEmpty() && attached != null) "Describí esta imagen." else rawContent
         if (content.isEmpty()) return
         hideKeyboardAfterSend()
         if (devModeActive()) {
+            clearPendingImage()
             sendDevMessage(content)
             return
         }
@@ -836,10 +902,11 @@ class MainActivity : AppCompatActivity() {
         val initiative = initiativeStore.activeContext(currentSession.id)
 
         val visibleUserText = content.uppercase(Locale.getDefault())
-        val userMessage = ChatMessage(visibleUserText, false)
+        val userMessage = ChatMessage(visibleUserText, false, imagePath = attached?.localPath)
         fullConversation += userMessage
         visibleConversation += userMessage
-        localMemoryStore.appendUserMessage(currentSession.id, content)
+        localMemoryStore.appendUserMessage(currentSession.id, content, imagePath = attached?.localPath)
+        clearPendingImage()
         initiativeStore.observeInteraction(currentSession.id)
         initiativeScheduler.cancelPostSilenceEval()
         initiative?.let { initiativeStore.responded(currentSession.id, it.getString("id"), responseText = content) }
@@ -852,7 +919,7 @@ class MainActivity : AppCompatActivity() {
         stopAwaitingUser()
         if (backendClient.isOnline(this)) playAvatarRequest(MediaRequest(MediaCategoria.CONVERSACION, "PENSANDO"))
         renderConversation()
-        dispatchChat(content, initiative, alarmaRespondida)
+        dispatchChat(content, initiative, alarmaRespondida, attached)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1077,7 +1144,12 @@ class MainActivity : AppCompatActivity() {
         hydrateConversation()
     }
 
-    private fun dispatchChat(content: String, initiative: JSONObject? = null, alarmaRespondida: JSONObject? = null) {
+    private fun dispatchChat(
+        content: String,
+        initiative: JSONObject? = null,
+        alarmaRespondida: JSONObject? = null,
+        attachedImage: com.me2.android.data.ChatImageHelper.PreparedImage? = null
+    ) {
         val backendReady = backendClient.isConfigured() && backendClient.isOnline(this)
         // Demo opens without Google. If backend is up, still hit /chat so LLM can be tested.
         // If backend is down, keep a local demo reply (no crash).
@@ -1115,7 +1187,8 @@ class MainActivity : AppCompatActivity() {
                 val diag = com.me2.android.notifications.Me2AlarmDiag.pending(this@MainActivity)
                 val projReports = com.me2.android.projects.ProjectReportsStore(this@MainActivity).recentForBackend(currentSession.id)
                 backendClient.sendChat(currentSession, memorySnapshot, content, initiative, effectiveLocation(memorySnapshot), alarmaRespondida,
-                    calendarStore.backendContext(currentSession.id), diag, projectReports = projReports)
+                    calendarStore.backendContext(currentSession.id), diag, projectReports = projReports,
+                    imageBase64 = attachedImage?.base64, imageMimeType = attachedImage?.mimeType)
                     .also { com.me2.android.notifications.Me2AlarmDiag.ack(this@MainActivity, diag?.length() ?: 0) }
             }.onSuccess { result ->
                 runOnUiThread {
@@ -1355,10 +1428,44 @@ class MainActivity : AppCompatActivity() {
         val adultUnlocked = result.adultMode?.unlocked == true
         scheduleUserReaction(com.me2.android.ui.ReactionPolicy.aceptar(fullConversation, result.reaction))
         ChatMediaRouting.avatarRemoteClipUrl(result.clip, adultUnlocked)?.let { playRemoteAvatarClip(it) }
-        ChatMediaRouting.inlineGifUrl(result.media, adultUnlocked)?.let { url ->
-            val gifBubble = ChatMessage("", true, gifUrl = url)
+
+        // Imagen generada/enviada por ME2: guardar localmente + indexar en galería + mostrar inline.
+        val b64 = result.imagenBase64
+        val imgUrl = result.imagenUrl
+        if (!b64.isNullOrBlank() || !imgUrl.isNullOrBlank()) {
+            val prompt = result.imagenPrompt ?: result.reply.take(200)
+            val mime = result.imagenMimeType ?: "image/png"
+            val token = currentSession.authToken
+            val userId = currentSession.id
+            thread {
+                val bytes = runCatching {
+                    when {
+                        !b64.isNullOrBlank() -> android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        !imgUrl.isNullOrBlank() -> backendClient.fetchBytes(imgUrl, token)
+                        else -> null
+                    }
+                }.getOrNull() ?: return@thread
+                val localPath = runCatching { com.me2.android.data.ChatImageHelper.saveIncomingImage(this, bytes, mime) }.getOrNull() ?: return@thread
+                runCatching { com.me2.android.data.GeneratedGalleryStore(this).add(userId, localPath, prompt, imgUrl) }
+                runCatching { localMemoryStore.appendAssistantMessage(userId, "", imagePath = localPath) }
+                runOnUiThread {
+                    val imgBubble = ChatMessage("", true, imagePath = localPath, imageUrl = imgUrl)
+                    fullConversation += imgBubble
+                    visibleConversation += imgBubble
+                    renderConversation()
+                }
+            }
+        }
+
+        // GIF inline: soporta catálogo adulto legacy (result.media) y catálogo unificado del orquestador (result.gifUrl).
+        val legacyGif = ChatMediaRouting.inlineGifUrl(result.media, adultUnlocked)
+        val orchestratorGif = ChatMediaRouting.chatGifUrl(result.gifUrl, result.gifCategoria, adultUnlocked)
+        val finalGif = legacyGif ?: orchestratorGif
+        if (finalGif != null) {
+            val gifBubble = ChatMessage("", true, gifUrl = finalGif)
             fullConversation += gifBubble
             visibleConversation += gifBubble
+            runCatching { localMemoryStore.appendAssistantMessage(currentSession.id, "", gifUrl = finalGif) }
         }
         renderConversation()
     }
@@ -1415,6 +1522,124 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun loadChatImage(pathOrUrl: String, target: ImageView) {
+        target.tag = pathOrUrl
+        val token = currentSession.authToken
+        thread {
+            val bmp = runCatching {
+                if (pathOrUrl.startsWith("http://", true) || pathOrUrl.startsWith("https://", true)) {
+                    val bytes = backendClient.fetchBytes(pathOrUrl, token)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else {
+                    com.me2.android.data.ChatImageHelper.loadBitmap(pathOrUrl, 720)
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if (target.tag != pathOrUrl || bmp == null) return@runOnUiThread
+                target.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    private fun openImagePreviewDialog(pathOrUrl: String) {
+        val dp = resources.displayMetrics.density
+        val imgView = ImageView(this).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                (420 * dp).toInt()
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setPadding((12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+        }
+        loadChatImage(pathOrUrl, imgView)
+        val isLocal = !pathOrUrl.startsWith("http://", true) && !pathOrUrl.startsWith("https://", true)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(imgView)
+            .setNegativeButton("Cerrar", null)
+        if (isLocal) {
+            builder.setPositiveButton("Guardar en el celu") { _, _ ->
+                val ok = com.me2.android.data.ChatImageHelper.saveToDeviceGallery(this, pathOrUrl)
+                Toast.makeText(
+                    this,
+                    if (ok) "Imagen guardada en Fotos/ME2" else "No se pudo guardar la imagen",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        builder.show()
+    }
+
+    /** "Pasar a Proyecto" en un toque: toma los últimos turnos del chat principal y abre ProjectChatActivity. */
+    private fun openPassToProjectDialog() {
+        val recent = fullConversation.filter { it.text.isNotBlank() }.takeLast(6)
+        val lastUser = recent.lastOrNull { !it.fromMe2 }?.text?.trim().orEmpty()
+        val suggestedName = lastUser
+            .lowercase(Locale.getDefault())
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+            .take(48)
+            .ifBlank { "Nuevo proyecto desde chat" }
+        val contextSummary = recent.joinToString("\n") { m ->
+            val who = if (m.fromMe2) "ME2" else "Usuario"
+            "$who: ${m.text.take(260)}"
+        }.take(1600)
+
+        val dp = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (6 * dp).toInt())
+        }
+        val nameInput = android.widget.EditText(this).apply {
+            hint = "Nombre del proyecto"
+            setText(suggestedName)
+        }
+        val ideaInput = android.widget.EditText(this).apply {
+            hint = "Contexto / idea inicial"
+            minLines = 3
+            maxLines = 6
+            setText(if (lastUser.isNotBlank()) lastUser else contextSummary.take(400))
+        }
+        box.addView(nameInput)
+        box.addView(ideaInput)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Pasar a Proyecto")
+            .setMessage("Se creará un proyecto nuevo con el contexto reciente del chat principal para seguir con el Orquestador.")
+            .setView(box)
+            .setPositiveButton("Crear y abrir") { _, _ ->
+                val nombre = nameInput.text?.toString()?.trim().orEmpty().ifBlank { suggestedName }
+                val idea = ideaInput.text?.toString()?.trim().orEmpty()
+                val store = com.me2.android.projects.ProjectStore(this)
+                val project = store.create(
+                    userId = currentSession.id,
+                    nombre = nombre,
+                    descripcion = idea.ifBlank { "Proyecto originado desde el chat principal de ME2." },
+                    repo = "",
+                    notas = contextSummary
+                )
+                val briefing = buildString {
+                    append("Contexto traído del chat principal de ME2:\n")
+                    if (idea.isNotBlank()) append("Idea principal: $idea\n\n")
+                    if (contextSummary.isNotBlank()) append(contextSummary)
+                }.trim()
+                if (briefing.isNotBlank()) {
+                    store.appendMessage(currentSession.id, project.id, "user", briefing)
+                    store.appendMessage(
+                        currentSession.id,
+                        project.id,
+                        "assistant",
+                        "Recibí el contexto del chat principal para «${project.nombre}». Decime cuál es el primer paso o qué querés que armen Backend, Frontend o Publicidad."
+                    )
+                }
+                startActivity(
+                    android.content.Intent(this, com.me2.android.projects.ProjectChatActivity::class.java)
+                        .putExtra(com.me2.android.projects.ProjectChatActivity.EXTRA_ID, project.id)
+                )
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
     // --- Mercado Pago: vuelta a la app (me2://pago vía PaymentReturnActivity) ---
     // La URL de vuelta nunca acredita nada: se verifica el payment_id con el backend (que consulta Mercado Pago).

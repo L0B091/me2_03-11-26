@@ -23,13 +23,17 @@ class MainChatStore(context: Context) {
             val list = (0 until arr.length()).mapNotNull { i ->
                 val item = arr.optJSONObject(i) ?: return@mapNotNull null
                 val text = item.optString("text")
-                if (text.isBlank()) null else LocalConversationEntry(
+                val imagePath = item.optString("imagePath").takeIf { it.isNotBlank() }
+                val gifUrl = item.optString("gifUrl").takeIf { it.isNotBlank() }
+                if (text.isBlank() && imagePath == null && gifUrl == null) null else LocalConversationEntry(
                     role = item.optString("role", "user"),
                     text = text,
                     timestamp = item.optLong("timestamp", 0L),
                     initiativeId = item.optString("initiativeId").takeIf { it.isNotBlank() },
                     reaction = item.optString("reaction").takeIf { it.isNotBlank() },
-                    pending = item.optBoolean("pendiente", false)
+                    pending = item.optBoolean("pendiente", false),
+                    imagePath = imagePath,
+                    gifUrl = gifUrl
                 )
             }
             Snapshot(list, o.optLong("hiddenThrough", 0L))
@@ -45,6 +49,8 @@ class MainChatStore(context: Context) {
                         e.initiativeId?.let { put("initiativeId", it) }
                         e.reaction?.let { put("reaction", it) }
                         if (e.pending) put("pendiente", true)
+                        e.imagePath?.let { put("imagePath", it) }
+                        e.gifUrl?.let { put("gifUrl", it) }
                     })
                 }
             })

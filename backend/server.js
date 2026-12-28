@@ -34,6 +34,8 @@ import bitacoraManager from "./modulos/bitacora/bitacoraManager.js";
 import datosUsuario from "./memoria/datosUsuario.js";
 import flujoPremium from "./modulos/premium/flujoPremium.js";
 import selectorMedia from "./modulos/media/selectorMedia.js";
+import imagenesChat from "./modulos/media/imagenesChat.js";
+import gifsChat from "./modulos/media/gifsChat.js";
 import verificacionEdad from "./auth/verificacionEdad.js";
 import { headersSeguridad, corsEstricto, authPorDefecto, validarCuerpoChat, instalarRedaccionLogs, origenesPermitidos } from "./seguridad/http.js";
 import { horaServidor } from "./utils/horaServidor.js";
@@ -87,6 +89,7 @@ app.use(apiRateLimit);
 app.use(authPorDefecto);
 // Límites de tamaño: el respaldo cifrado puede ser grande; el resto de la API, no.
 app.put("/api/premium/:userId/backup", express.json({ limit: process.env.ME2_BACKUP_MAX_BODY || "5mb" }));
+app.post("/chat", express.json({ limit: process.env.ME2_CHAT_MAX_BODY || "4mb" }));
 app.use(express.json({ limit: process.env.ME2_MAX_BODY || "100kb" }));
 
 function handleAsync(handler) {
@@ -434,6 +437,38 @@ app.get("/api/media/:catalogo/:id", requireAuth, (req, res) => {
   res.sendFile(f.ruta, { dotfiles: "deny" });
 });
 
+// Imágenes generadas en el chat principal (validación estricta anti path-traversal).
+app.get("/media/generated/:filename", requireAuth, (req, res) => {
+  const encontrado = imagenesChat.resolverArchivoGenerado(req.params.filename);
+  if (!encontrado) return res.status(404).json({ ok: false, error: "Imagen no encontrada" });
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.setHeader("Content-Type", encontrado.mimeType);
+  return res.sendFile(encontrado.ruta, { dotfiles: "deny" });
+});
+
+// GIFs del chat principal (general y adulto con gating estricto + anti path-traversal).
+app.get("/media/chat-gifs/:categoria/:filename", requireAuth, (req, res) => {
+  const { categoria, filename } = req.params;
+  if (categoria !== "general" && categoria !== "adulto") {
+    return res.status(400).json({ ok: false, error: "Categoría de GIF inválida" });
+  }
+  if (categoria === "adulto") {
+    const a = adultMode.obtenerEstado(req.auth.userId);
+    if (!(a?.premiumActivo && a?.unlocked)) {
+      return res.status(403).json({ ok: false, error: "Modo adulto no activo en esta sesión" });
+    }
+  }
+  const encontrado = gifsChat.resolverArchivoGifChat(categoria, filename);
+  if (!encontrado) return res.status(404).json({ ok: false, error: "GIF no encontrado" });
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.setHeader("Content-Type", encontrado.mimeType);
+  return res.sendFile(encontrado.ruta, { dotfiles: "deny" });
+});
+
+app.get("/media/*", requireAuth, (_req, res) => {
+  return res.status(400).json({ ok: false, error: "Ruta de medio inválida" });
+});
+
 // Mercado Pago simulado (solo sin MERCADO_PAGO_ACCESS_TOKEN)
 app.get("/api/mercadopago/mock/checkout/:preferenceId", (req, res) => {
   if (!mercadoPagoApi.modoMock()) return res.status(404).json({ ok: false, error: "No disponible" });
@@ -594,7 +629,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
   // Validación + whitelist de campos de contexto: nunca userId/premium/adulto del cliente.
   const valido = validarCuerpoChat(req.body);
   if (valido.error) return res.status(valido.status || 400).json({ ok: false, error: valido.error });
-  const { mensaje, contexto } = valido;
+  const { mensaje, contexto, imagenes } = valido;
 
   const effectiveUserId = req.identidad;
   // Diagnóstico del despertador que manda el teléfono (armado, permisos, disparo, notificación): solo al log.
@@ -604,6 +639,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
   }
   const resultado = await orquestadorChat(mensaje, {
     ...contexto,
+    imagenes,
     userId: effectiveUserId,
     timestamp: Date.now()
   });
@@ -612,7 +648,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     relojApi.guardarUltimaInteraccion(req.auth.userId);
   }
 
-  if (!resultado?.respuesta && !resultado?.media) {
+  if (!resultado?.respuesta && !resultado?.media && !resultado?.imagenUrl && !resultado?.imagenBase64 && !resultado?.gifUrl) {
     return res.status(503).json({
       ok: false,
       error: "LLM no disponible",
@@ -631,6 +667,12 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     audiovisual: resultado?.audiovisual || null,
     clima: resultado?.clima || null,
     media: resultado?.media || null,
+    imagenUrl: resultado?.imagenUrl || null,
+    imagenBase64: resultado?.imagenBase64 || null,
+    imagenMimeType: resultado?.imagenMimeType || null,
+    imagenPrompt: resultado?.imagenPrompt || null,
+    gifUrl: resultado?.gifUrl || null,
+    gifCategoria: resultado?.gifCategoria || null,
     reaccion: resultado?.reaccion || null,
     expresion: resultado?.expresion || null,
     premium: resultado?.premium || null,

@@ -28,6 +28,8 @@ import selectorMedia from "../modulos/media/selectorMedia.js";
 import reaccionAudiovisual from "../modulos/media/reaccionAudiovisual.js";
 import reacciones from "../modulos/interaccion/reacciones.js";
 import formatoAdulto from "../modulos/media/formatoAdulto.js";
+import imagenesChat from "../modulos/media/imagenesChat.js";
+import gifsChat from "../modulos/media/gifsChat.js";
 import mercadoPagoApi from "../api/mercadoPago.js";
 import preferenciaNombre from "../modulos/interaccion/preferenciaNombre.js";
 import gestorDeAlarmas from "../modulos/gestorDeAlarmas.js";
@@ -591,6 +593,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     });
   }
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
+  let imagenGenerada = null;
+  const imagenesEntrada = Array.isArray(contexto.imagenes) ? contexto.imagenes : [];
+  const pedidoGeneracion = !proyectoTurno && !imagenesEntrada.length ? imagenesChat.detectarPedidoGeneracionImagen(mensajeUsuario) : null;
   if (proyectoTurno && premium.premiumActivo && dolphinClient.estaConfigurado()) {
     try {
       equipoResultado = await equipoAgentes.ejecutarEquipoProyecto({
@@ -618,6 +623,20 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     // sin una segunda pasada por el modelo del chat, que la ignoraba y negaba el acceso a la PC/GitHub.
     respuesta = bridgeResultado.textoDirecto;
     debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_" + bridgeResultado.estado, bridgeJobId: bridgeResultado.jobId || null };
+  } else if (!proyectoTurno && imagenesEntrada.length > 0) {
+    const rv = await imagenesChat.consultarVision(mensajes, imagenesEntrada, { userId });
+    respuesta = rv.respuesta;
+    debugLLM = { ...debugLLM, used: rv.used, model: rv.model, reason: rv.used ? "vision_ok" : (rv.reason || "vision_unavailable") };
+  } else if (pedidoGeneracion) {
+    const rg = await imagenesChat.generarImagen(pedidoGeneracion.prompt, { userId });
+    if (rg.ok) {
+      imagenGenerada = rg;
+      respuesta = `Listo, acá tenés la imagen que pediste: «${pedidoGeneracion.prompt}».`;
+      debugLLM = { ...debugLLM, used: true, reason: "image_gen_" + rg.provider };
+    } else {
+      respuesta = rg.mensaje;
+      debugLLM = { ...debugLLM, used: false, reason: rg.limiteAlcanzado ? "image_gen_limit" : "image_gen_unavailable" };
+    }
   } else {
     try {
       const r = await dolphinClient.chat(mensajes, { estado: estadoPersonalidad });
@@ -708,6 +727,20 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   const { clip } = selectorMedia.mediosRespuesta({ mensaje: mensajeUsuario, respuesta: respuesta || "", adult: adultResult?.adult, videoGaleria: videoFinal });
   // Biblioteca audiovisual V1: el orquestador decide categoría + intensidad; el cliente elige el recurso concreto.
   const audiovisual = (respuesta || media) ? reaccionAudiovisual.decidir({ mensaje: mensajeUsuario, respuesta: respuesta || "", gesto: pistaGesto }) : null;
+  // GIFs del chat principal gestionados por el mismo orquestador (generales + modo adulto con gating estricto).
+  const modoAdultoActivo = Boolean(adultResult?.adult?.premiumActivo && adultResult?.adult?.unlocked);
+  const gifChat = (!proyectoTurno && !media && respuesta)
+    ? gifsChat.seleccionarGifChat({
+        mensaje: mensajeUsuario,
+        respuesta: respuesta || "",
+        emocion: audiovisual?.subcategoria || null,
+        modoAdulto: modoAdultoActivo,
+        userId,
+        persistir: persistirEnServidor && userId !== "anonimo"
+      })
+    : null;
+  const gifUrl = media?.url || gifChat?.url || null;
+  const gifCategoria = media ? "adulto" : (gifChat?.categoria || null);
   // Conversación: variante de tipeo por largo de respuesta; ESPERANDO/PENSANDO/neutral al azar.
   const conversacion = (respuesta || media) ? reaccionAudiovisual.conversacion({ respuesta: respuesta || "" }) : null;
   // Clima actual (ya obtenido para el contexto) → widget del cliente (hora + clima en el anillo inferior).
@@ -735,7 +768,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
 
   return {
     respuesta,
-    llmDisponible: Boolean(respuesta || media),
+    llmDisponible: Boolean(respuesta || media || imagenGenerada || gifUrl),
     formato: formato.formato,
     expresion: EXPRESION_NEUTRA,
     video: videoFinal,
@@ -744,6 +777,12 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     conversacion,
     clima,
     media,
+    imagenUrl: imagenGenerada?.imagenUrl || null,
+    imagenBase64: imagenGenerada?.imagenBase64 || null,
+    imagenMimeType: imagenGenerada?.mimeType || null,
+    imagenPrompt: imagenGenerada?.prompt || null,
+    gifUrl,
+    gifCategoria,
     reaccion: reaccion ? { emoji: reaccion.emoji } : null,
     flujoPremium: { estado: flujo.estado, evento: flujo.evento },
     premium,

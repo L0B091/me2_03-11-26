@@ -65,6 +65,21 @@
                     android:textSize="9sp"
                     android:visibility="gone" />
 
+                <TextView
+                    android:id="@+id/toProjectButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_widget_card"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:letterSpacing="0.08"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="5dp"
+                    android:text="» PROYECTO"
+                    android:textColor="@color/me2_accent"
+                    android:textSize="9.5sp" />
+
                 <ImageButton
                     android:id="@+id/clearChatButton"
                     android:layout_width="40dp"
@@ -151,6 +166,97 @@
                 android:textSize="10sp"
                 android:visibility="gone" />
 
+            <!-- Tira de imagen pendiente + 3 atajos rápidos antes de enviar -->
+            <LinearLayout
+                android:id="@+id/pendingImageBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_widget_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="6dp"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:layout_width="54dp"
+                    android:layout_height="54dp">
+
+                    <ImageView
+                        android:id="@+id/pendingImageThumb"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@string/app_name"
+                        android:scaleType="centerCrop" />
+
+                    <TextView
+                        android:id="@+id/pendingImageRemoveButton"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="top|end"
+                        android:background="@color/me2_black"
+                        android:gravity="center"
+                        android:text="✕"
+                        android:textColor="@color/me2_text_primary"
+                        android:textSize="11sp" />
+                </FrameLayout>
+
+                <HorizontalScrollView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/chipExplainError"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:text="Explicame este error"
+                            android:textColor="@color/me2_accent"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/chipToCode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:text="Convertilo en código"
+                            android:textColor="@color/me2_accent"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/chipDescribe"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:text="Describilo"
+                            android:textColor="@color/me2_accent"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+            </LinearLayout>
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -175,6 +281,17 @@
                 android:paddingEnd="6dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp">
+
+                <ImageButton
+                    android:id="@+id/attachImageButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Adjuntar imagen"
+                    android:padding="6dp"
+                    android:src="@android:drawable/ic_menu_gallery"
+                    app:tint="@color/me2_accent" />
 
                 <EditText
                     android:id="@+id/messageInput"
@@ -407,6 +524,19 @@
             android:letterSpacing="0.16"
             android:padding="14dp"
             android:text="PROYECTOS  ›"
+            android:textColor="@color/me2_accent"
+            android:textSize="11sp" />
+
+        <!-- GALERÍA DE IMÁGENES: fotos creadas por ME2 en el chat principal. -->
+        <TextView
+            android:id="@+id/generatedGalleryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_widget_card"
+            android:letterSpacing="0.14"
+            android:padding="14dp"
+            android:text="GALERÍA DE IMÁGENES  ›"
             android:textColor="@color/me2_accent"
             android:textSize="11sp" />
 

@@ -2,6 +2,7 @@ import { identidadDispositivo } from "../auth/authMiddleware.js";
 // seguridad/http.js — hardening HTTP: headers estilo helmet, CORS estricto, auth por defecto (whitelist de públicos),
 // validación de /chat y redacción de secretos/PII en logs.
 import login from "../auth/login.js";
+import { normalizarImagenesEntrada } from "../modulos/media/imagenesChat.js";
 
 export function esProduccion() {
   return String(process.env.NODE_ENV || "").trim().toLowerCase() === "production";
@@ -20,7 +21,7 @@ export function headersSeguridad(req, res, next) {
   // API JSON + medios: nada de scripts, frames ni recursos externos.
   res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   if (esProduccion()) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  if (!req.path.startsWith("/api/media/")) res.setHeader("Cache-Control", "no-store");
+  if (!req.path.startsWith("/api/media/") && !req.path.startsWith("/media/")) res.setHeader("Cache-Control", "no-store");
   res.removeHeader("X-Powered-By");
   next();
 }
@@ -101,9 +102,17 @@ const CAMPOS_CONTEXTO = new Set(["memoriaLocal", "premiumLocal", "lat", "lon", "
 /** Valida el cuerpo de /chat y devuelve SOLO los campos de contexto admitidos (nunca userId/premium/adulto del cliente). */
 export function validarCuerpoChat(body = {}) {
   const { mensaje, contexto } = body || {};
-  if (typeof mensaje !== "string" || !mensaje.trim()) return { error: "Mensaje inválido" };
-  if (mensaje.length > LIMITES_CHAT.mensaje) return { error: `Mensaje demasiado largo (máx ${LIMITES_CHAT.mensaje})`, status: 413 };
+  const normImg = normalizarImagenesEntrada(body);
+  if (normImg.error) return { error: normImg.error, status: normImg.status || 400 };
+  const imagenes = normImg.imagenes || [];
+  const mensajeTexto = typeof mensaje === "string" ? mensaje : "";
+  if (!mensajeTexto.trim() && !imagenes.length) return { error: "Mensaje inválido" };
+  const mensajeFinal = mensajeTexto.trim() ? mensajeTexto : "Describí esta imagen.";
+  if (mensajeFinal.length > LIMITES_CHAT.mensaje) return { error: `Mensaje demasiado largo (máx ${LIMITES_CHAT.mensaje})`, status: 413 };
   if (contexto != null && (typeof contexto !== "object" || Array.isArray(contexto))) return { error: "Contexto inválido" };
+  const rawCtxBytes = contexto != null ? Buffer.byteLength(JSON.stringify(contexto)) : 0;
+  if (!imagenes.length && rawCtxBytes > 100 * 1024) return { error: "Cuerpo demasiado grande", status: 413 };
+  if (rawCtxBytes > LIMITES_CHAT.contextoBytes) return { error: "Contexto demasiado grande", status: 413 };
   const ctx = {};
   for (const [k, v] of Object.entries(contexto || {})) if (CAMPOS_CONTEXTO.has(k)) ctx[k] = v;
   if (Buffer.byteLength(JSON.stringify(ctx)) > LIMITES_CHAT.contextoBytes) return { error: "Contexto demasiado grande", status: 413 };
@@ -143,7 +152,7 @@ export function validarCuerpoChat(body = {}) {
       ctx.memoriaLocal = recortada;
     }
   }
-  return { mensaje, contexto: ctx };
+  return { mensaje: mensajeFinal, contexto: ctx, imagenes };
 }
 
 // ---------------------------------------------------------------- logs sin secretos ni PII

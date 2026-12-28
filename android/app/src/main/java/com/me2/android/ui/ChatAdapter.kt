@@ -24,7 +24,11 @@ import kotlin.random.Random
  */
 class ChatAdapter(
     /** Carga un GIF (autenticado) en el ImageView; solo se usa para burbujas del avatar. */
-    private val gifLoader: ((url: String, target: ImageView) -> Unit)? = null
+    private val gifLoader: ((url: String, target: ImageView) -> Unit)? = null,
+    /** Carga una imagen (ruta local o URL) en el ImageView inline de la burbuja. */
+    private val imageLoader: ((pathOrUrl: String, target: ImageView) -> Unit)? = null,
+    /** Al tocar una imagen inline, abre vista previa a pantalla completa. */
+    private val onImageClick: ((pathOrUrl: String) -> Unit)? = null
 ) : RecyclerView.Adapter<ChatAdapter.ChatViewHolder>() {
     private val items = mutableListOf<ChatMessage>()
     /** Mensajes ya animados (no se re-animan al hacer scroll; solo al tocarlos). */
@@ -45,7 +49,7 @@ class ChatAdapter(
             parent,
             false
         )
-        return ChatViewHolder(binding, gifLoader, expandedTraces)
+        return ChatViewHolder(binding, gifLoader, imageLoader, onImageClick, expandedTraces)
     }
 
     override fun onBindViewHolder(holder: ChatViewHolder, position: Int) {
@@ -66,6 +70,8 @@ class ChatAdapter(
     class ChatViewHolder(
         private val binding: ItemChatMessageBinding,
         private val gifLoader: ((String, ImageView) -> Unit)? = null,
+        private val imageLoader: ((String, ImageView) -> Unit)? = null,
+        private val onImageClick: ((String) -> Unit)? = null,
         private val expandedTraces: MutableSet<String> = mutableSetOf()
     ) : RecyclerView.ViewHolder(binding.root) {
         private val typewriterHandler = Handler(Looper.getMainLooper())
@@ -88,10 +94,19 @@ class ChatAdapter(
                     .setDuration(ReactionPolicy.POP_MS)
                     .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
             }
+            val imgRef = message.imagePath?.takeIf { it.isNotBlank() } ?: message.imageUrl?.takeIf { it.isNotBlank() }
+            binding.imageAttachmentView.setImageDrawable(null)
+            binding.imageAttachmentView.visibility = if (imgRef == null) View.GONE else View.VISIBLE
+            if (imgRef != null) {
+                imageLoader?.invoke(imgRef, binding.imageAttachmentView)
+                binding.imageAttachmentView.setOnClickListener { onImageClick?.invoke(imgRef) }
+            } else {
+                binding.imageAttachmentView.setOnClickListener(null)
+            }
             val gif = message.gifUrl?.takeIf { message.fromMe2 }
             binding.gifView.setImageDrawable(null)
             binding.gifView.visibility = if (gif == null) View.GONE else View.VISIBLE
-            binding.messageText.visibility = if (gif != null && message.text.isBlank()) View.GONE else View.VISIBLE
+            binding.messageText.visibility = if ((gif != null || imgRef != null) && message.text.isBlank()) View.GONE else View.VISIBLE
             if (gif != null) gifLoader?.invoke(gif, binding.gifView)
             val traceSteps = if (message.fromMe2) message.trace else emptyList()
             if (traceSteps.isNotEmpty()) {

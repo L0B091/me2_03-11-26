@@ -13,7 +13,11 @@ data class LocalConversationEntry(
     /** Emoji con el que reaccionó el avatar (solo en mensajes del usuario). */
     val reaction: String? = null,
     /** Mensaje del usuario enviado sin red: guardado localmente, todavía no llegó al backend (se envía al volver la red, ver PendingChatFlusher). */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Ruta local de imagen adjunta/generada (filesDir/chat_images/). */
+    val imagePath: String? = null,
+    /** URL de GIF animado enviado por el avatar. */
+    val gifUrl: String? = null
 )
 
 data class LocalMemoryNote(
@@ -100,6 +104,8 @@ data class LocalMe2Memory(
                     entry.initiativeId?.let { put("initiativeId", it) }
                     entry.reaction?.let { put("reaction", it) }
                     if (entry.pending) put("pendiente", true)
+                    entry.imagePath?.let { put("imagePath", it) }
+                    entry.gifUrl?.let { put("gifUrl", it) }
                 })
             }
         })
@@ -240,7 +246,9 @@ data class LocalMe2Memory(
                     timestamp = item.optLong("timestamp", com.me2.android.time.Me2Clock.now()),
                     initiativeId = item.optString("initiativeId").takeIf { it.isNotBlank() },
                     reaction = item.optString("reaction").takeIf { it.isNotBlank() },
-                    pending = item.optBoolean("pendiente", false)
+                    pending = item.optBoolean("pendiente", false),
+                    imagePath = item.optString("imagePath").takeIf { it.isNotBlank() },
+                    gifUrl = item.optString("gifUrl").takeIf { it.isNotBlank() }
                 )
             }
             return result
@@ -364,15 +372,15 @@ class LocalMemoryStore(context: Context) {
             memory.premiumLocalJson().length() == 0
     }
 
-    fun appendUserMessage(userId: String, rawText: String) {
+    fun appendUserMessage(userId: String, rawText: String, imagePath: String? = null) {
         val memory = load(userId)
         val text = rawText.trim()
-        if (text.isEmpty()) return
-        val characterName = extractCharacterName(text, memory) ?: memory.characterName
-        val focus = inferFocus(text)
+        if (text.isEmpty() && imagePath.isNullOrBlank()) return
+        val characterName = if (text.isNotEmpty()) extractCharacterName(text, memory) ?: memory.characterName else memory.characterName
+        val focus = if (text.isNotEmpty()) inferFocus(text) else memory.shortTermFocus
         val updated = memory.copy(
             characterName = characterName,
-            conversation = (memory.conversation + LocalConversationEntry("user", text, nextMessageTime(memory)))
+            conversation = (memory.conversation + LocalConversationEntry("user", text, nextMessageTime(memory), imagePath = imagePath))
                 .takeLast(200)
                 .toMutableList(),
             shortTermFocus = focus,
@@ -473,12 +481,12 @@ class LocalMemoryStore(context: Context) {
         save(memory.copy(conversation = conv))
     }
 
-    fun appendAssistantMessage(userId: String, rawText: String) {
+    fun appendAssistantMessage(userId: String, rawText: String, imagePath: String? = null, gifUrl: String? = null) {
         val memory = load(userId)
         val text = rawText.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() && imagePath.isNullOrBlank() && gifUrl.isNullOrBlank()) return
         val updated = memory.copy(
-            conversation = (memory.conversation + LocalConversationEntry("assistant", text, nextMessageTime(memory)))
+            conversation = (memory.conversation + LocalConversationEntry("assistant", text, nextMessageTime(memory), imagePath = imagePath, gifUrl = gifUrl))
                 .takeLast(200)
                 .toMutableList()
         )

@@ -65,7 +65,13 @@ data class BackendChatResult(
     val delegaciones: List<com.me2.android.projects.AgentDelegation> = emptyList(),
     val cambiosRepo: List<com.me2.android.projects.RepoChangeProposal> = emptyList(),
     val accionesExternas: List<com.me2.android.projects.ExternalActionProposal> = emptyList(),
-    val reporteAgentePrincipal: String? = null
+    val reporteAgentePrincipal: String? = null,
+    val imagenUrl: String? = null,
+    val imagenBase64: String? = null,
+    val imagenMimeType: String? = null,
+    val imagenPrompt: String? = null,
+    val gifUrl: String? = null,
+    val gifCategoria: String? = null
 )
 
 data class MemoryFacts(
@@ -241,7 +247,10 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         /** Chat de un proyecto (sección Proyectos): {id, nombre, descripcion, repo, notas, historial, github}. Sin tokens. */
         proyecto: JSONObject? = null,
         /** Reportes recientes enviados por el Orquestador de Proyectos para el agente principal de ME2. */
-        projectReports: JSONArray? = null
+        projectReports: JSONArray? = null,
+        /** Imagen adjunta del chat principal en base64 (redimensionada en el teléfono). */
+        imageBase64: String? = null,
+        imageMimeType: String? = null
     ): BackendChatResult {
         val json = request(
             method = "POST",
@@ -249,6 +258,10 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             authToken = session.authToken,
             body = JSONObject().apply {
                 put("mensaje", message)
+                if (!imageBase64.isNullOrBlank()) {
+                    put("imagenBase64", imageBase64)
+                    put("imagenMimeType", imageMimeType ?: "image/jpeg")
+                }
                 put("contexto", JSONObject().apply {
                     put("clienteOficial", "android_nativo")
                     put("memoriaLocal", memory.toBackendContext().apply { calendar?.let { put("calendario", it) }; if (projectReports != null && projectReports.length() > 0) put("reportesProyectos", projectReports) })
@@ -313,7 +326,15 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             delegaciones = com.me2.android.projects.AgentDelegation.parseList(json.optJSONArray("delegaciones")),
             cambiosRepo = com.me2.android.projects.RepoChangeProposal.parseList(json.optJSONArray("cambiosRepo")),
             accionesExternas = com.me2.android.projects.ExternalActionProposal.parseList(json.optJSONArray("accionesExternas")),
-            reporteAgentePrincipal = json.optString("reporteAgentePrincipal").ifBlank { null }
+            reporteAgentePrincipal = json.optString("reporteAgentePrincipal").ifBlank { null },
+            imagenUrl = json.optString("imagenUrl").ifBlank { null }?.let { absoluteUrl(it) },
+            imagenBase64 = json.optString("imagenBase64").ifBlank { null },
+            imagenMimeType = json.optString("imagenMimeType").ifBlank { null },
+            imagenPrompt = json.optString("imagenPrompt").ifBlank { null },
+            gifUrl = json.optString("gifUrl").ifBlank { null }?.let { raw ->
+                if (raw.startsWith("https://", ignoreCase = true)) raw else absoluteUrl(raw)
+            },
+            gifCategoria = json.optString("gifCategoria").ifBlank { null }
         )
     }
 

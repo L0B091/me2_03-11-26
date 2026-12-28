@@ -23,5 +23,12 @@ object ChatMediaRouting {
         return media.url?.takeIf { it.isNotBlank() }
     }
 
+    /** GIF del orquestador del chat: categoría "general" siempre permitida; "adulto" SOLO con adultUnlocked. */
+    fun chatGifUrl(gifUrl: String?, categoria: String?, adultUnlocked: Boolean): String? {
+        val clean = gifUrl?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        if (categoria == "adulto" && !adultUnlocked) return null
+        return clean
+    }
+
     fun reactionFor(fromMe2: Boolean, emoji: String?): String? = if (fromMe2) null else emoji?.takeIf { it.isNotBlank() }
 }
