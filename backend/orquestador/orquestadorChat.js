@@ -46,6 +46,7 @@ import contextoLLM from "./contextoLLM.js";
 import perfilBasico from "../modulos/onboarding/perfilBasico.js";
 import estadoEmocional from "../memoria/estadoEmocional.js";
 import continuidad from "../memoria/continuidad.js";
+import { marcarEtapa } from "./estadoTurno.js";
 
 const EXPRESION_NEUTRA = Object.freeze({ tono: "neutral", ritmo: "normal", microexpresion: "mirada_atenta", intensidad: "suave" });
 
@@ -296,6 +297,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     : null;
   const persistirEnServidor = !memoriaLocal || memoriaLocal.source !== "android_local_primary";
 
+  // [ESTADO EN VIVO] barra de estado del chat principal (GET /chat/status).
+  marcarEtapa("memoria");
+
   // [MEMORY] historial previo (antes de registrar este mensaje)
   // [PROYECTOS] chat propio de un proyecto: usa SOLO el historial del proyecto (lo guarda el teléfono) y no toca el historial principal.
   const proyectoTurno = proyectosChat.normalizarProyecto(contexto.proyecto);
@@ -505,6 +509,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let respuestaNavegacion = null;
   // No corre si el puente OpenCode ya resolvió el turno (uso propio de Emanuel sobre su PC/GitHub).
   if (!bridgeResultado?.textoDirecto && navegacionWeb.habilitada() && navegacionWeb.pideNavegacion(mensajeUsuario)) {
+    marcarEtapa("web");
     try {
       const nav = await navegacionWeb.navegar(mensajeUsuario);
       if (nav.ok) { respuestaNavegacion = nav.respuesta; lineasWeb = nav.lineas || []; }
@@ -515,6 +520,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   }
   try {
     if (!respuestaNavegacion) {
+      if (busquedaWeb.habilitada() && busquedaWeb.necesitaBusqueda(mensajeUsuario)) marcarEtapa("web");
       lineasWeb = await busquedaWeb.contextoBusquedaWeb(mensajeUsuario);
       extra.push(...lineasWeb);
     }
@@ -547,6 +553,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   }
 
   // [CONTEXT] herramientas + memoria + funciones de la app
+  marcarEtapa("datos");
   const herramientas = await contextoLLM.obtenerHerramientas(userId, {
     lat: contexto.lat, lon: contexto.lon, ciudad: contexto.ciudad, zonaHoraria: contexto.zonaHoraria, memoria: memoriaHechos,
     agenda: agendaTurno
@@ -634,6 +641,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     respuesta = bridgeResultado.textoDirecto;
     debugLLM = { ...debugLLM, used: false, reason: "opencode_bridge_" + bridgeResultado.estado, bridgeJobId: bridgeResultado.jobId || null };
   } else if (pedidoVideo) {
+    marcarEtapa("video");
     const rg = await imagenesChat.generarVideo(pedidoVideo.prompt, { userId, inputImage: imagenesEntrada[0] || null });
     if (rg.ok) {
       imagenGenerada = rg;
@@ -649,10 +657,12 @@ async function orquestador(mensajeUsuario, contexto = {}) {
       debugLLM = { ...debugLLM, used: false, reason: rg.limiteAlcanzado ? "video_gen_limit" : "video_gen_unavailable" };
     }
   } else if (!proyectoTurno && imagenesEntrada.length > 0) {
+    marcarEtapa("imagen_entrada");
     const rv = await imagenesChat.consultarVision(mensajes, imagenesEntrada, { userId });
     respuesta = rv.respuesta;
     debugLLM = { ...debugLLM, used: rv.used, model: rv.model, reason: rv.used ? "vision_ok" : (rv.reason || "vision_unavailable") };
   } else if (pedidoGeneracion) {
+    marcarEtapa("imagen");
     const rg = await imagenesChat.generarImagen(pedidoGeneracion.prompt, { userId });
     if (rg.ok) {
       imagenGenerada = rg;
@@ -663,6 +673,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
       debugLLM = { ...debugLLM, used: false, reason: rg.limiteAlcanzado ? "image_gen_limit" : "image_gen_unavailable" };
     }
   } else {
+    marcarEtapa("escribiendo");
     try {
       const r = await dolphinClient.chat(mensajes, { estado: estadoPersonalidad });
       debugLLM = { ...debugLLM, ...r, respuesta: undefined };

@@ -236,9 +236,72 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingChatImage: com.me2.android.data.ChatImageHelper.PreparedImage? = null
 
+    // Estado en vivo del chat principal (fila con cerebrito sobre el campo de texto).
+    private val liveStatusGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var liveStatusRequestId: String? = null
+    private var liveStatusInitialLabel: String = com.me2.android.ui.LiveChatStatus.PENSANDO
+    @Volatile private var liveStatusInFlight = false
+    private var liveStatusSession: com.me2.android.data.UserSession? = null
+
     private val chatImagePicker =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri == null) return@registerForActivityResult
+            attachChatImage(uri)
+        }
+
+    /** Foto tomada con la cámara (content:// vía FileProvider) → mismo flujo que la galería. */
+    private var pendingCameraUri: Uri? = null
+
+    private val chatCameraLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { ok: Boolean ->
+            val uri = pendingCameraUri
+            pendingCameraUri = null
+            if (ok && uri != null) attachChatImage(uri)
+        }
+
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted: Boolean ->
+            if (granted) launchChatCamera()
+            else Toast.makeText(this, "Sin permiso de cámara no se puede tomar la foto", Toast.LENGTH_SHORT).show()
+        }
+
+    /** Botón +: elegir entre tomar una foto o elegir de la galería (diálogo oscuro). */
+    private fun showAttachChooser() {
+        val opciones = arrayOf("Tomar foto", "Elegir de galería")
+        runCatching {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Adjuntar imagen")
+                .setItems(opciones) { _, which ->
+                    if (which == 0) requestCameraThenShoot() else chatImagePicker.launch("image/*")
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }.onFailure { chatImagePicker.launch("image/*") }
+    }
+
+    private fun requestCameraThenShoot() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) launchChatCamera()
+        else cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+    }
+
+    private fun launchChatCamera() {
+        runCatching {
+            val dir = File(cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "foto_" + System.currentTimeMillis() + ".jpg")
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            pendingCameraUri = uri
+            chatCameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraUri = null
+            Log.e(TAG, "camera launch failed", it)
+            Toast.makeText(this, "No se pudo abrir la cámara", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Imagen elegida (galería o cámara) → adjunto pendiente del chat principal. */
+    private fun attachChatImage(uri: Uri) {
             thread {
                 val prepared = runCatching { com.me2.android.data.ChatImageHelper.prepareOutgoingImage(this, uri) }.getOrNull()
                 runOnUiThread {
@@ -359,6 +422,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("me2_pending_camera_uri")?.let { pendingCameraUri = Uri.parse(it) }
         try {
             binding = ActivityMainBinding.inflate(layoutInflater)
             setContentView(binding.root)
@@ -520,6 +584,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
+        // Si seguía esperando la respuesta al volver, se vuelve a mostrar la barra (sin reiniciar el sondeo si sigue vivo).
+        val rid = liveStatusRequestId
+        val sess = liveStatusSession
+        if (liveStatusInFlight && rid != null && sess != null) startLiveStatus(rid, liveStatusInitialLabel, sess)
         runCatching { Me2HomeWidgetProvider.onOpenedFromWidget(this, intent) }
         sessionStartedAt = SystemClock.elapsedRealtime()
         // Clips nuevos (drop-in en filesDir/ME2_MEDIA) se descubren sin tocar código.
@@ -548,21 +616,63 @@ class MainActivity : AppCompatActivity() {
         runCatching { maybeDeliverProjectReports() }.onFailure { Log.e(TAG, "reportes-proyectos", it) }
     }
 
+    /**
+     * Muestra la barra de estado en vivo (cerebrito rosa con haz eléctrico cian que late suave + texto gris)
+     * y consulta GET /chat/status?requestId=… cada ~650 ms mientras /chat está en curso.
+     * Si el backend es anterior (404) o falla, se queda con la etiqueta inicial: nunca rompe el chat.
+     */
+    private fun startLiveStatus(requestId: String, initialLabel: String, session: com.me2.android.data.UserSession) {
+        if (!::binding.isInitialized) return
+        val gen = liveStatusGeneration.incrementAndGet()
+        liveStatusRequestId = requestId
+        liveStatusInitialLabel = initialLabel
+        liveStatusInFlight = true
+        liveStatusSession = session
+        showLiveStatusRow(initialLabel)
+        thread(name = "me2-live-status") {
+            while (liveStatusGeneration.get() == gen) {
+                try { Thread.sleep(com.me2.android.ui.LiveChatStatus.POLL_INTERVAL_MS) } catch (_: InterruptedException) { break }
+                if (liveStatusGeneration.get() != gen) break
+                val label = try {
+                    com.me2.android.ui.LiveChatStatus.normalizeRemoteLabel(backendClient.chatLiveStatus(session, requestId))
+                } catch (_: Throwable) { null }
+                if (label != null && liveStatusGeneration.get() == gen) {
+                    runOnUiThread {
+                        if (liveStatusGeneration.get() == gen && !isDestroyed && ::binding.isInitialized &&
+                            binding.liveStatusRow.visibility == View.VISIBLE && binding.liveStatusText.text?.toString() != label
+                        ) binding.liveStatusText.text = label
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showLiveStatusRow(label: String) {
+        if (!::binding.isInitialized) return
+        val row = binding.liveStatusRow
+        if (row.visibility != View.VISIBLE || binding.liveStatusText.text?.toString() != label) binding.liveStatusText.text = label
+        row.visibility = View.VISIBLE
+        // Haz eléctrico cian recorriendo el cerebrito rosa mientras ME2 trabaja.
+        (binding.liveStatusIcon as? com.me2.android.ui.NeuralBrainView)?.startBeam()
+    }
+
+    /** Corta el sondeo, frena el latido y oculta la barra (respuesta, error, pausa o cierre). */
+    private fun stopLiveStatus(finished: Boolean = true) {
+        if (finished) { liveStatusInFlight = false; liveStatusRequestId = null }
+        liveStatusGeneration.incrementAndGet()
+        if (!::binding.isInitialized) return
+        (binding.liveStatusIcon as? com.me2.android.ui.NeuralBrainView)?.stopBeam()
+        binding.liveStatusRow.visibility = View.GONE
+    }
+
     /** Volvió al frente (o se reabrió con sesión): saludo SALUDO + frase variada, por el gate de tipeo. */
     private fun setMainThinking(active: Boolean) {
         if (!::binding.isInitialized) return
         val pill = binding.mainThinkingPill
         pill.animate().cancel()
         if (active) {
-            pill.visibility = View.VISIBLE
-            pill.alpha = 0.45f
-            pill.animate().alpha(1f).setDuration(650L).withEndAction {
-                if (pill.visibility == View.VISIBLE) {
-                    pill.animate().alpha(0.45f).setDuration(650L).withEndAction {
-                        if (pill.visibility == View.VISIBLE) setMainThinking(true)
-                    }.start()
-                }
-            }.start()
+            // Reemplazada por la barra de estado en vivo (liveStatusRow) sobre el campo de texto: no duplicar.
+            pill.visibility = View.GONE
         } else {
             pill.alpha = 1f
             pill.visibility = View.GONE
@@ -615,6 +725,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopLiveStatus(finished = false)
         if (!::sessionStorage.isInitialized) return
         if (sessionStartedAt > 0L) {
             val elapsedMinutes = ((SystemClock.elapsedRealtime() - sessionStartedAt) / 60000L).coerceAtLeast(0L)
@@ -637,7 +748,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingCameraUri?.let { outState.putString("me2_pending_camera_uri", it.toString()) }
+    }
+
     override fun onDestroy() {
+        stopLiveStatus()
         esperandoHandler.removeCallbacks(esperandoTick)
         if (::binding.isInitialized) binding.root.removeCallbacks(typingTimeout)
         checkInHandler.removeCallbacks(checkInTick)
@@ -685,7 +802,7 @@ class MainActivity : AppCompatActivity() {
         binding.chatRecyclerView.adapter = chatAdapter
         setupChatAutoScroll()
         binding.sendButton.setOnClickListener { sendMessage() }
-        binding.attachImageButton.setOnClickListener { chatImagePicker.launch("image/*") }
+        binding.attachImageButton.setOnClickListener { showAttachChooser() }
         binding.replyQuoteCancel.setOnClickListener { clearReplyQuote() }
         binding.pendingImageRemoveButton.setOnClickListener { clearPendingImage() }
         binding.chipExplainError.setOnClickListener { sendWithQuickChip("Explicame este error") }
@@ -1440,16 +1557,25 @@ class MainActivity : AppCompatActivity() {
         val memorySnapshot = localMemoryStore.load(currentSession.id)
         binding.sendButton.isEnabled = false
         setMainThinking(true)
+        val liveRequestId = java.util.UUID.randomUUID().toString()
+        val liveSession = currentSession
+        startLiveStatus(
+            liveRequestId,
+            com.me2.android.ui.LiveChatStatus.initialLabel(attachedImage != null, content),
+            liveSession
+        )
         thread {
             runCatching {
                 val diag = com.me2.android.notifications.Me2AlarmDiag.pending(this@MainActivity)
                 val projReports = com.me2.android.projects.ProjectReportsStore(this@MainActivity).recentForBackend(currentSession.id)
                 backendClient.sendChat(currentSession, memorySnapshot, content, initiative, effectiveLocation(memorySnapshot), alarmaRespondida,
                     calendarStore.backendContext(currentSession.id), diag, projectReports = projReports,
-                    imageBase64 = attachedImage?.base64, imageMimeType = attachedImage?.mimeType)
+                    imageBase64 = attachedImage?.base64, imageMimeType = attachedImage?.mimeType,
+                    requestId = liveRequestId)
                     .also { com.me2.android.notifications.Me2AlarmDiag.ack(this@MainActivity, diag?.length() ?: 0) }
             }.onSuccess { result ->
                 runOnUiThread {
+                    if (liveStatusRequestId == liveRequestId) stopLiveStatus()
                     binding.sendButton.isEnabled = true
                     setMainThinking(false)
                     applyChatResult(result)
@@ -1459,6 +1585,7 @@ class MainActivity : AppCompatActivity() {
                 Log.e(TAG, "chat: falló el envío al backend (${error.javaClass.simpleName})", error)
                 com.me2.android.net.BackendReachability.probeNow()
                 runOnUiThread {
+                    if (liveStatusRequestId == liveRequestId) stopLiveStatus()
                     binding.sendButton.isEnabled = true
                     setMainThinking(false)
                     if (currentSession.isDemo) {
@@ -1593,6 +1720,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Sin red: el mensaje del usuario queda guardado como pendiente y ME2 responde con el banco offline + clip. */
     private fun replyOffline() {
+        stopLiveStatus()
         val userId = currentSession.id
         fullConversation.lastOrNull { !it.fromMe2 }?.let { last ->
             scheduleUserReaction(com.me2.android.ui.ReactionPolicy.offline(fullConversation, last.text, Math.random()))

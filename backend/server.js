@@ -44,6 +44,7 @@ import gifsChat from "./modulos/media/gifsChat.js";
 import verificacionEdad from "./auth/verificacionEdad.js";
 import { headersSeguridad, corsEstricto, authPorDefecto, validarCuerpoChat, instalarRedaccionLogs, origenesPermitidos } from "./seguridad/http.js";
 import { horaServidor } from "./utils/horaServidor.js";
+import estadoTurno from "./orquestador/estadoTurno.js";
 
 dotenv.config();
 instalarRedaccionLogs();
@@ -80,8 +81,13 @@ const initiativeRateLimit = rateLimit({
 app.disable("x-powered-by");
 // Detrás de un proxy (Render/Fly/NGINX) configurar TRUST_PROXY (p. ej. 1) para que el rate limit vea la IP real.
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+// El sondeo de estado en vivo (~1 consulta cada 650 ms) no consume el cupo general de la API.
 const apiRateLimit = rateLimit({
-  windowMs: 60 * 1000, limit: Math.max(10, Number(process.env.ME2_API_RATE_LIMIT) || 120), standardHeaders: true, legacyHeaders: false
+  windowMs: 60 * 1000, limit: Math.max(10, Number(process.env.ME2_API_RATE_LIMIT) || 120), standardHeaders: true, legacyHeaders: false,
+  skip: (req) => req.method === "GET" && req.path === "/chat/status"
+});
+const chatStatusRateLimit = rateLimit({
+  windowMs: 60 * 1000, limit: Math.max(60, Number(process.env.ME2_CHAT_STATUS_RATE_LIMIT) || 300), standardHeaders: true, legacyHeaders: false
 });
 const fuentesRateLimit = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
@@ -643,12 +649,20 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     for (const linea of contexto.diagAlarmas) console.log(`[alarma-diag] ${String(effectiveUserId || "").slice(0, 8)} ${linea}`);
     delete contexto.diagAlarmas;
   }
-  const resultado = await orquestadorChat(mensaje, {
-    ...contexto,
-    imagenes,
-    userId: effectiveUserId,
-    timestamp: Date.now()
-  });
+  // Estado en vivo del turno (GET /chat/status): requestId del header X-Request-Id o del body.
+  const requestId = estadoTurno.normalizarRequestId(req.get("X-Request-Id")) || estadoTurno.normalizarRequestId(req.body?.requestId);
+  const turno = estadoTurno.iniciarTurno(effectiveUserId, requestId);
+  let resultado;
+  try {
+    resultado = await estadoTurno.correrConTurno(turno, () => orquestadorChat(mensaje, {
+      ...contexto,
+      imagenes,
+      userId: effectiveUserId,
+      timestamp: Date.now()
+    }));
+  } finally {
+    estadoTurno.terminarTurno(turno);
+  }
 
   if (req.auth) {
     relojApi.guardarUltimaInteraccion(req.auth.userId);
@@ -696,6 +710,14 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     debug: process.env.NODE_ENV === "development" ? resultado?.debug || null : undefined
   });
 }));
+
+// Estado en vivo del turno actual del chat principal (barra de estado sobre el campo de texto en Android).
+// Misma autenticación que /chat. ?requestId=... o, sin él, el último turno del usuario.
+app.get("/chat/status", chatStatusRateLimit, optionalAuth, identidadObligatoria, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const requestId = req.query?.requestId;
+  return res.json({ ok: true, ...estadoTurno.consultarEstado(req.identidad, typeof requestId === "string" ? requestId : null) });
+});
 
 // Productora de Video de ME2: chat privado del apartado, sin memoria ni historial del chat principal.
 app.post("/productora/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {

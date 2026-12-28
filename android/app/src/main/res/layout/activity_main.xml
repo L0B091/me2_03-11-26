@@ -300,6 +300,38 @@
                 </HorizontalScrollView>
             </LinearLayout>
 
+            <!-- Estado en vivo del chat principal: qué está haciendo ME2 mientras responde (oculto en reposo). -->
+            <LinearLayout
+                android:id="@+id/liveStatusRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="6dp"
+                android:visibility="gone">
+
+                <com.me2.android.ui.NeuralBrainView
+                    android:id="@+id/liveStatusIcon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/liveStatusText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Pensando…"
+                    android:textColor="#A8B3BE"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

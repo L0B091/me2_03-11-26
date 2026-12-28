@@ -2,4 +2,6 @@
 <paths>
     <!-- APKs descargados (filesDir/apks), para abrirlos con el instalador de Android. -->
     <files-path name="apks" path="apks/" />
+    <!-- Fotos tomadas con la cámara desde el chat (cacheDir/camera/). -->
+    <cache-path name="camera" path="camera/" />
 </paths>

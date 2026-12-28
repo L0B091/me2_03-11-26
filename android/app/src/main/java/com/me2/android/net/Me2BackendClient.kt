@@ -320,6 +320,37 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
 
     data class ProductoraChatResult(val respuesta: String, val email: String?, val offline: Boolean)
 
+    /**
+     * Estado en vivo del turno [requestId] del chat principal (GET /chat/status). Devuelve la etiqueta si el turno
+     * sigue activo, o null si terminó, si el backend es anterior (404) o ante cualquier error: nunca rompe el chat.
+     */
+    fun chatLiveStatus(session: UserSession, requestId: String): String? = runCatching {
+        if (!isConfigured() || requestId.isBlank()) return null
+        val json = requestOnceStatus(session.authToken, requestId) ?: return null
+        if (!json.optBoolean("active", false)) return null
+        json.optString("label", "").trim().ifBlank { null }
+    }.getOrNull()
+
+    private fun requestOnceStatus(authToken: String?, requestId: String): JSONObject? {
+        val token = Me2SessionRecovery.currentToken(authToken)
+        val url = "$baseUrl/chat/status?requestId=" + java.net.URLEncoder.encode(requestId, "UTF-8")
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 4_000
+            readTimeout = 4_000
+            setRequestProperty("Accept", "application/json")
+            if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer ".plus(token))
+            if (token.isNullOrBlank()) DeviceIdentity.id()?.let { setRequestProperty("X-ME2-Device-Id", it) }
+        }
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val text = connection.inputStream.bufferedReader()?.use(BufferedReader::readText).orEmpty()
+            return text.takeIf { it.isNotBlank() }?.let(::JSONObject)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** Chat privado de la Productora de Video (POST /productora/chat). No toca la memoria del chat principal. */
     fun sendProductoraChat(session: UserSession, message: String, historial: org.json.JSONArray): ProductoraChatResult {
         val json = request(
@@ -354,14 +385,18 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         projectReports: JSONArray? = null,
         /** Imagen adjunta del chat principal en base64 (redimensionada en el teléfono). */
         imageBase64: String? = null,
-        imageMimeType: String? = null
+        imageMimeType: String? = null,
+        /** Id de este turno: el backend publica su estado en vivo en GET /chat/status?requestId=… */
+        requestId: String? = null
     ): BackendChatResult {
         val json = request(
             method = "POST",
             path = "/chat",
             authToken = session.authToken,
+            extraHeaders = requestId?.takeIf { it.isNotBlank() }?.let { mapOf("X-Request-Id" to it) } ?: emptyMap(),
             body = JSONObject().apply {
                 put("mensaje", message)
+                if (!requestId.isNullOrBlank()) put("requestId", requestId)
                 if (!imageBase64.isNullOrBlank()) {
                     put("imagenBase64", imageBase64)
                     put("imagenMimeType", imageMimeType ?: "image/jpeg")
@@ -980,10 +1015,11 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         method: String,
         path: String,
         authToken: String? = null,
-        body: JSONObject? = null
+        body: JSONObject? = null,
+        extraHeaders: Map<String, String> = emptyMap()
     ): JSONObject {
         if (path == LOGOUT_PATH) return requestOnce(method, path, Me2SessionRecovery.currentToken(authToken), body)
-        return Me2SessionRecovery.withRecovery(authToken) { token -> requestOnce(method, path, token, body) }
+        return Me2SessionRecovery.withRecovery(authToken) { token -> requestOnce(method, path, token, body, extraHeaders) }
     }
 
     /** Arranque (recuperación silenciosa de sesión): timeouts cortos para no retener la pantalla del logo. */
@@ -993,7 +1029,8 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         method: String,
         path: String,
         authToken: String?,
-        body: JSONObject?
+        body: JSONObject?,
+        extraHeaders: Map<String, String> = emptyMap()
     ): JSONObject {
         check(isConfigured()) { "BACKEND_BASE_URL no configurada." }
         val sentElapsed = android.os.SystemClock.elapsedRealtime()
@@ -1010,6 +1047,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             }
             // Sesión local por dispositivo (sin token): identidad estable para chat/Premium/pagos.
             if (authToken.isNullOrBlank()) DeviceIdentity.id()?.let { setRequestProperty("X-ME2-Device-Id", it) }
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             doInput = true
             if (body != null) {
                 doOutput = true

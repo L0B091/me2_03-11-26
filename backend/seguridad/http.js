@@ -52,7 +52,7 @@ export function corsEstricto(req, res, next) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id");
     res.setHeader("Access-Control-Max-Age", "600");
   }
   if (req.method === "OPTIONS") return res.status(204).end();
@@ -72,7 +72,7 @@ export const RUTAS_PUBLICAS = [
   ["GET", /^\/api\/mercadopago\/mock\/checkout\/[A-Za-z0-9_-]{1,80}$/] // 404 fuera de modo mock
 ];
 /** Rutas que validan identidad por su cuenta (anónimo solo con ME2_ALLOW_ANONYMOUS=true, dev). */
-export const RUTAS_IDENTIDAD_PROPIA = [["POST", /^\/chat$/], ["POST", /^\/api\/iniciativas\/evaluar$/]];
+export const RUTAS_IDENTIDAD_PROPIA = [["POST", /^\/chat$/], ["GET", /^\/chat\/status$/], ["POST", /^\/api\/iniciativas\/evaluar$/]];
 
 const coincide = (lista, req) => lista.some(([m, re]) => m === req.method && re.test(req.path));
 
