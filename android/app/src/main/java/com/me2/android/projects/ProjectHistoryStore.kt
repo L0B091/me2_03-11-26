@@ -15,6 +15,7 @@ data class ProjectHistoryEntry(
     val titulo: String,
     val detalle: String = "",
     val repo: String = "",
+    val rama: String = "",
     val path: String = "",
     val commitSha: String = "",
     val previousContent: String? = null,
@@ -46,6 +47,7 @@ class ProjectHistoryStore(context: Context) {
                 titulo = o.optString("titulo", ""),
                 detalle = o.optString("detalle", ""),
                 repo = o.optString("repo", ""),
+                rama = o.optString("rama", ""),
                 path = o.optString("path", ""),
                 commitSha = o.optString("commitSha", ""),
                 previousContent = if (o.has("previousContent") && !o.isNull("previousContent")) o.optString("previousContent") else null,
@@ -94,6 +96,7 @@ class ProjectHistoryStore(context: Context) {
                     .put("titulo", e.titulo)
                     .put("detalle", e.detalle)
                     .put("repo", e.repo)
+                    .put("rama", e.rama)
                     .put("path", e.path)
                     .put("commitSha", e.commitSha)
                     .put("previousContent", e.previousContent?.take(12000) ?: JSONObject.NULL)

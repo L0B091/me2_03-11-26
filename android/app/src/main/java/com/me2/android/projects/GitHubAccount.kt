@@ -124,9 +124,10 @@ object GitHubAccount {
     }
 
     /** Lee un archivo del repo. */
-    fun leerArchivo(c: Context, repo: String, ruta: String): String? {
+    fun leerArchivo(c: Context, repo: String, ruta: String, rama: String = ""): String? {
         val t = token(c) ?: return null
-        val (code, body) = api(t, "/repos/" + repo + "/contents/" + ruta.split("/").joinToString("/") { enc(it) }, accept = "application/vnd.github.raw")
+        val refQ = ProjectStore.sanitizeBranchName(rama).takeIf { it.isNotBlank() }?.let { "?ref=" + enc(it) }.orEmpty()
+        val (code, body) = api(t, "/repos/" + repo + "/contents/" + ruta.split("/").joinToString("/") { enc(it) } + refQ, accept = "application/vnd.github.raw")
         return if (code in 200..299) body else null
     }
 
@@ -206,10 +207,50 @@ object GitHubAccount {
         return JSONObject(exigir(pedir(c, "GET", "/repos/" + repo))).optString("default_branch").ifBlank { "main" }
     }
 
-    /** Lista una carpeta ("" = raíz) en la rama por defecto. Carpetas primero, luego por nombre. */
-    fun listarCarpeta(c: Context, repo: String, ruta: String): List<Entrada> {
+    /** Lista las ramas del repositorio (hasta 50). */
+    fun listarRamas(c: Context, repo: String): List<String> {
         repoOk(repo)
-        val body = exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta)))
+        val body = exigir(pedir(c, "GET", "/repos/" + repo + "/branches?per_page=50"))
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    /** Crea una rama nueva desde `desdeRama` (o default_branch). Si ya existe (HTTP 422), devuelve éxito con su nombre. */
+    fun crearRama(c: Context, repo: String, nombreRama: String, desdeRama: String? = null): Result<String> = runCatching {
+        repoOk(repo)
+        val clean = ProjectStore.sanitizeBranchName(nombreRama)
+        if (clean.isBlank()) throw GhError(422, "rama")
+        val base = ProjectStore.sanitizeBranchName(desdeRama).ifBlank { ramaPorDefecto(c, repo) }
+        val refObj = JSONObject(exigir(pedir(c, "GET", "/repos/" + repo + "/git/ref/heads/" + encRuta(base))))
+        val sha = refObj.optJSONObject("object")?.optString("sha").orEmpty()
+        if (sha.isBlank()) throw GhError(422, "sha")
+        val payload = JSONObject().put("ref", "refs/heads/" + clean).put("sha", sha)
+        val resp = pedir(c, "POST", "/repos/" + repo + "/git/refs", payload)
+        if (resp.first in 200..299 || resp.first == 422) clean else throw GhError(resp.first, "github")
+    }
+
+    /** Crea un Pull Request en GitHub y devuelve su html_url. */
+    fun crearPullRequest(c: Context, repo: String, head: String, base: String, titulo: String, cuerpo: String = ""): Result<String> = runCatching {
+        repoOk(repo)
+        val headOk = ProjectStore.sanitizeBranchName(head)
+        val baseOk = ProjectStore.sanitizeBranchName(base).ifBlank { ramaPorDefecto(c, repo) }
+        if (headOk.isBlank() || headOk == baseOk) throw GhError(422, "rama")
+        val payload = JSONObject()
+            .put("title", titulo.ifBlank { "Cambios desde ME2 ($headOk)" })
+            .put("head", headOk)
+            .put("base", baseOk)
+            .put("body", cuerpo)
+        val resp = JSONObject(exigir(pedir(c, "POST", "/repos/" + repo + "/pulls", payload)))
+        resp.optString("html_url").ifBlank { "https://github.com/$repo/pulls" }
+    }
+
+    /** Lista una carpeta ("" = raíz) en la rama indicada (o la por defecto). Carpetas primero, luego por nombre. */
+    fun listarCarpeta(c: Context, repo: String, ruta: String, rama: String = ""): List<Entrada> {
+        repoOk(repo)
+        val refQ = ProjectStore.sanitizeBranchName(rama).takeIf { it.isNotBlank() }?.let { "?ref=" + enc(it) }.orEmpty()
+        val body = exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta) + refQ))
         val arr = runCatching { JSONArray(body) }.getOrElse { throw GhError(422, "no es carpeta") }
         return (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let {
@@ -218,10 +259,11 @@ object GitHubAccount {
         }.sortedWith(compareByDescending<Entrada> { it.esCarpeta }.thenBy { it.nombre.lowercase() })
     }
 
-    /** Lee un archivo. texto == null si es binario o demasiado grande para mostrarlo. */
-    fun leerArchivoRepo(c: Context, repo: String, ruta: String): Archivo {
+    /** Lee un archivo en la rama indicada (o la por defecto). texto == null si es binario o demasiado grande para mostrarlo. */
+    fun leerArchivoRepo(c: Context, repo: String, ruta: String, rama: String = ""): Archivo {
         repoOk(repo)
-        val o = JSONObject(exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta))))
+        val refQ = ProjectStore.sanitizeBranchName(rama).takeIf { it.isNotBlank() }?.let { "?ref=" + enc(it) }.orEmpty()
+        val o = JSONObject(exigir(pedir(c, "GET", "/repos/" + repo + "/contents/" + encRuta(ruta) + refQ)))
         if (o.optString("type") != "file") throw GhError(422, "no es archivo")
         val tam = o.optLong("size")
         var b64 = o.optString("content")
@@ -234,37 +276,37 @@ object GitHubAccount {
     }
 
     /** sha actual del archivo, o null si no existe (para crear). */
-    fun shaArchivo(c: Context, repo: String, ruta: String): String? = try {
-        leerArchivoRepo(c, repo, ruta).sha
+    fun shaArchivo(c: Context, repo: String, ruta: String, rama: String = ""): String? = try {
+        leerArchivoRepo(c, repo, ruta, rama).sha
     } catch (e: GhError) {
         if (e.code == 404) null else throw e
     }
 
-    /** Crea o actualiza un archivo con un commit en la rama por defecto. Devuelve la URL del commit. */
-    fun guardarArchivo(c: Context, repo: String, ruta: String, texto: String, mensaje: String, sha: String?): String {
+    /** Crea o actualiza un archivo con un commit en la rama indicada (o la por defecto). Devuelve la URL del commit. */
+    fun guardarArchivo(c: Context, repo: String, ruta: String, texto: String, mensaje: String, sha: String?, rama: String = ""): String {
         repoOk(repo)
         val limpia = ruta.trim().trim('/')
         if (limpia.isBlank() || limpia.split('/').any { it == ".." }) throw GhError(422, "ruta")
-        val rama = ramaPorDefecto(c, repo)
+        val ramaDestino = ProjectStore.sanitizeBranchName(rama).ifBlank { ramaPorDefecto(c, repo) }
         val body = JSONObject()
             .put("message", mensaje.ifBlank { (if (sha == null) "Crear " else "Actualizar ") + limpia + " desde ME2" })
             .put("content", android.util.Base64.encodeToString(texto.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
-            .put("branch", rama)
+            .put("branch", ramaDestino)
         if (sha != null) body.put("sha", sha)
         val resp = JSONObject(exigir(pedir(c, "PUT", "/repos/" + repo + "/contents/" + encRuta(limpia), body)))
         return resp.optJSONObject("commit")?.optString("html_url").orEmpty()
     }
 
-    /** Elimina un archivo del repositorio (para Deshacer archivos recién creados). */
-    fun eliminarArchivo(c: Context, repo: String, ruta: String, mensaje: String, sha: String) {
+    /** Elimina un archivo del repositorio en la rama indicada (para Deshacer archivos recién creados). */
+    fun eliminarArchivo(c: Context, repo: String, ruta: String, mensaje: String, sha: String, rama: String = "") {
         repoOk(repo)
         val limpia = ruta.trim().trim('/')
         if (limpia.isBlank() || limpia.split('/').any { it == ".." }) throw GhError(422, "ruta")
-        val rama = ramaPorDefecto(c, repo)
+        val ramaDestino = ProjectStore.sanitizeBranchName(rama).ifBlank { ramaPorDefecto(c, repo) }
         val body = JSONObject()
             .put("message", mensaje.ifBlank { "Revert: eliminar " + limpia })
             .put("sha", sha)
-            .put("branch", rama)
+            .put("branch", ramaDestino)
         exigir(pedir(c, "DELETE", "/repos/" + repo + "/contents/" + encRuta(limpia), body))
     }
 

@@ -113,6 +113,21 @@
         android:textSize="10sp"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/projectBranch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_widget_card"
+        android:letterSpacing="0.06"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:text="RAMA: principal · cambiar / PR ›"
+        android:textColor="#38BDF8"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
     <!-- Panel del Equipo de 4 Agentes: el usuario solo chatea con el Orquestador -->
     <LinearLayout
         android:id="@+id/projectAgentsPanel"

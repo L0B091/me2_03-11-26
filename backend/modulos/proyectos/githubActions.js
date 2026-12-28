@@ -14,9 +14,10 @@ export function validarRepo(repo) {
   return s;
 }
 
-function validarRef(ref) {
-  const s = String(ref || "main").trim();
-  if (!RE_REF.test(s) || s.includes("..") || s.startsWith("/") || s.endsWith("/")) return "";
+export function validarRef(ref) {
+  const s = String(ref || "").trim();
+  if (!s) return "";
+  if (!RE_REF.test(s) || s.includes("..") || s.includes("//") || s.startsWith("/") || s.endsWith("/")) return "";
   return s;
 }
 
@@ -183,17 +184,21 @@ export function plantillaWorkflow(tipoRaw) {
   return { ok: false, error: "Tipo de plantilla no soportado (usá android, node o python)." };
 }
 
-export async function listarWorkflowsYRuns({ token, repo, fetchImpl = fetch }) {
+export async function listarWorkflowsYRuns({ token, repo, rama, ref, fetchImpl = fetch }) {
   const repoOk = validarRepo(repo);
   const tok = String(token || "").trim();
+  const rawBranch = String(rama ?? ref ?? "").trim();
+  const branchOk = validarRef(rawBranch);
   if (!repoOk) return { ok: false, status: 400, error: "Repositorio inválido (formato usuario/repo)." };
   if (!tok) return { ok: false, status: 400, error: "Falta el token de GitHub." };
+  if (rawBranch && !branchOk) return { ok: false, status: 400, error: "Rama (ref) inválida." };
 
   const headers = ghHeaders(tok);
+  const runsUrl = `${GITHUB_API}/repos/${repoOk}/actions/runs?per_page=8` + (branchOk ? `&branch=${encodeURIComponent(branchOk)}` : "");
   try {
     const [wfRes, runsRes, repoRes] = await Promise.all([
       fetchImpl(`${GITHUB_API}/repos/${repoOk}/actions/workflows`, { headers, signal: AbortSignal.timeout(12000) }),
-      fetchImpl(`${GITHUB_API}/repos/${repoOk}/actions/runs?per_page=8`, { headers, signal: AbortSignal.timeout(12000) }),
+      fetchImpl(runsUrl, { headers, signal: AbortSignal.timeout(12000) }),
       fetchImpl(`${GITHUB_API}/repos/${repoOk}`, { headers, signal: AbortSignal.timeout(10000) }).catch(() => null)
     ]);
 
@@ -228,10 +233,12 @@ export async function listarWorkflowsYRuns({ token, repo, fetchImpl = fetch }) {
         }))
       : [];
 
+    const defaultBranch = String(repoJson?.default_branch || "main");
     return {
       ok: true,
       repo: repoOk,
-      defaultBranch: String(repoJson?.default_branch || "main"),
+      defaultBranch,
+      branch: branchOk || defaultBranch,
       workflows,
       runs
     };
@@ -240,17 +247,27 @@ export async function listarWorkflowsYRuns({ token, repo, fetchImpl = fetch }) {
   }
 }
 
-export async function dispararBuild({ token, repo, workflowId, ref = "main", fetchImpl = fetch }) {
+export async function dispararBuild({ token, repo, workflowId, ref, rama, fetchImpl = fetch }) {
   const repoOk = validarRepo(repo);
   const tok = String(token || "").trim();
   const wfOk = validarWorkflowId(workflowId);
-  const refOk = validarRef(ref);
+  const rawRef = String(rama ?? ref ?? "").trim();
   if (!repoOk) return { ok: false, status: 400, error: "Repositorio inválido." };
   if (!tok) return { ok: false, status: 400, error: "Falta el token de GitHub." };
   if (!wfOk) return { ok: false, status: 400, error: "workflowId inválido." };
-  if (!refOk) return { ok: false, status: 400, error: "Rama (ref) inválida." };
+  let refOk = validarRef(rawRef);
+  if (rawRef && !refOk) return { ok: false, status: 400, error: "Rama (ref) inválida." };
 
   const headers = { ...ghHeaders(tok), "Content-Type": "application/json" };
+  if (!refOk) {
+    try {
+      const rInfo = await fetchImpl(`${GITHUB_API}/repos/${repoOk}`, { headers: ghHeaders(tok), signal: AbortSignal.timeout(8000) });
+      const rJson = rInfo && rInfo.ok ? await rInfo.json().catch(() => ({})) : {};
+      refOk = validarRef(rJson?.default_branch) || "main";
+    } catch {
+      refOk = "main";
+    }
+  }
   try {
     const res = await fetchImpl(
       `${GITHUB_API}/repos/${repoOk}/actions/workflows/${encodeURIComponent(wfOk)}/dispatches`,
@@ -399,8 +416,12 @@ export async function obtenerDetalleFallo({ token, repo, runId, fetchImpl = fetc
   }
 }
 
+export const dispararWorkflow = dispararBuild;
+
 export default {
   validarRepo,
+  validarRef,
+  dispararWorkflow,
   plantillaWorkflow,
   listarWorkflowsYRuns,
   dispararBuild,

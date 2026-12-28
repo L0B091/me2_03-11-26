@@ -516,13 +516,15 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         }
     }
 
-    fun listActionsRuns(session: UserSession, githubToken: String, repo: String): ActionsRunsResult {
+    fun listActionsRuns(session: UserSession, githubToken: String, repo: String, rama: String = ""): ActionsRunsResult {
         return try {
+            val body = JSONObject().put("token", githubToken).put("repo", repo)
+            if (rama.isNotBlank()) body.put("rama", rama)
             val json = request(
                 method = "POST",
                 path = "/proyectos/actions/runs",
                 authToken = session.authToken,
-                body = JSONObject().put("token", githubToken).put("repo", repo)
+                body = body
             )
             val wfArr = json.optJSONArray("workflows") ?: JSONArray()
             val wfs = (0 until wfArr.length()).mapNotNull { i ->

@@ -88,8 +88,10 @@ class ProjectChatActivity : AppCompatActivity() {
         binding.projectConnectors.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
         binding.projectHistory.setOnClickListener { mostrarHistorial() }
         binding.projectBuild.setOnClickListener { mostrarCompilar() }
+        binding.projectBranch.setOnClickListener { mostrarDialogoRamas() }
         binding.projectFiles.setOnClickListener {
-            val repo = store.get(session.id, projectId)?.repo.orEmpty()
+            val pNow = store.get(session.id, projectId)
+            val repo = pNow?.repo.orEmpty()
             if (repo.isBlank()) return@setOnClickListener
             if (!GitHubAccount.conectado(this)) {
                 Toast.makeText(this, "Conectá tu GitHub en Proyectos para ver los archivos.", Toast.LENGTH_LONG).show()
@@ -98,6 +100,7 @@ class ProjectChatActivity : AppCompatActivity() {
             startActivity(
                 Intent(this, ProjectFilesActivity::class.java)
                     .putExtra(ProjectFilesActivity.EXTRA_REPO, repo)
+                    .putExtra(ProjectFilesActivity.EXTRA_RAMA, pNow?.rama.orEmpty())
                     .putExtra(ProjectFilesActivity.EXTRA_PROJECT_ID, projectId)
             )
         }
@@ -118,6 +121,8 @@ class ProjectChatActivity : AppCompatActivity() {
             .joinToString(" · ").ifBlank { "Chat del proyecto" }
         binding.projectFiles.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
         binding.projectBuild.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
+        binding.projectBranch.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
+        binding.projectBranch.text = "RAMA: " + p.rama.ifBlank { "principal" } + " · cambiar / PR ›"
         if (!busy) {
             messages.clear()
             p.historial.forEach { messages += ChatMessage(if (it.role == "user") it.text.uppercase(Locale.getDefault()) else it.text, it.role != "user") }
@@ -388,7 +393,7 @@ class ProjectChatActivity : AppCompatActivity() {
             if (out.length() >= 3) break
             if (c.startsWith("http") || c.contains("..")) continue
             val ruta = if (c.contains('/')) c else (raiz.firstOrNull { it.equals(c, true) } ?: c)
-            val a = runCatching { GitHubAccount.leerArchivoRepo(this, p.repo, ruta) }.getOrNull() ?: continue
+            val a = runCatching { GitHubAccount.leerArchivoRepo(this, p.repo, ruta, p.rama) }.getOrNull() ?: continue
             val t = a.texto ?: continue
             out.put(JSONObject().put("ruta", a.ruta).put("contenido", t.take(8000)))
         }
@@ -465,12 +470,13 @@ class ProjectChatActivity : AppCompatActivity() {
             responderLocal("No se guardó: conectá tu GitHub en Proyectos.")
             return
         }
+        val ramaActiva = store.get(session.id, projectId)?.rama.orEmpty()
         thread(name = "me2-repo-propuesta") {
             val r = runCatching {
-                val previo = runCatching { GitHubAccount.leerArchivoRepo(this, repo, pr.ruta) }.getOrNull()
+                val previo = runCatching { GitHubAccount.leerArchivoRepo(this, repo, pr.ruta, ramaActiva) }.getOrNull()
                 val sha = previo?.sha
                 val msg = pr.mensaje.ifBlank { "Actualizar " + pr.ruta + " desde ME2" }
-                GitHubAccount.guardarArchivo(this, repo, pr.ruta, pr.contenido, msg, sha)
+                GitHubAccount.guardarArchivo(this, repo, pr.ruta, pr.contenido, msg, sha, ramaActiva)
                 Triple(sha == null, previo?.texto, msg)
             }
             runOnUiThread {
@@ -485,13 +491,15 @@ class ProjectChatActivity : AppCompatActivity() {
                             titulo = (if (creado) "Creó " else "Editó ") + pr.ruta,
                             detalle = msg,
                             repo = repo,
+                            rama = ramaActiva,
                             path = pr.ruta,
                             previousContent = prevContent,
                             existedBefore = !creado,
                             undoable = true
                         )
                     )
-                    responderLocal((if (creado) "Creé " else "Guardé ") + "«" + pr.ruta + "» en GitHub (" + repo + ").")
+                    val ramaTxt = if (ramaActiva.isNotBlank()) " · rama $ramaActiva" else ""
+                    responderLocal((if (creado) "Creé " else "Guardé ") + "«" + pr.ruta + "» en GitHub (" + repo + ramaTxt + ").")
                 }.onFailure {
                     responderLocal("No pude guardar «" + pr.ruta + "» en GitHub. " + GitHubAccount.mensajeError(it))
                 }
@@ -738,16 +746,17 @@ class ProjectChatActivity : AppCompatActivity() {
                 return
             }
             Toast.makeText(this, "Revirtiendo ${entry.path} en GitHub…", Toast.LENGTH_SHORT).show()
+            val ramaRevert = entry.rama.ifBlank { store.get(session.id, projectId)?.rama.orEmpty() }
             thread(name = "me2-undo-gh") {
                 val r = runCatching {
-                    val freshSha = GitHubAccount.shaArchivo(this, entry.repo, entry.path)
+                    val freshSha = GitHubAccount.shaArchivo(this, entry.repo, entry.path, ramaRevert)
                         ?: throw IllegalStateException("El archivo ya no existe en GitHub.")
                     if (entry.existedBefore && entry.previousContent != null) {
-                        GitHubAccount.guardarArchivo(this, entry.repo, entry.path, entry.previousContent, "Revert: " + entry.path, freshSha)
-                        "Revertí «${entry.path}» a su versión anterior en GitHub."
+                        GitHubAccount.guardarArchivo(this, entry.repo, entry.path, entry.previousContent, "Revert: " + entry.path, freshSha, ramaRevert)
+                        "Revertí «${entry.path}» a su versión anterior en GitHub" + (if (ramaRevert.isNotBlank()) " (rama $ramaRevert)." else ".")
                     } else {
-                        GitHubAccount.eliminarArchivo(this, entry.repo, entry.path, "Revert: eliminar " + entry.path, freshSha)
-                        "Eliminé el archivo creado «${entry.path}» en GitHub."
+                        GitHubAccount.eliminarArchivo(this, entry.repo, entry.path, "Revert: eliminar " + entry.path, freshSha, ramaRevert)
+                        "Eliminé el archivo creado «${entry.path}» en GitHub" + (if (ramaRevert.isNotBlank()) " (rama $ramaRevert)." else ".")
                     }
                 }
                 runOnUiThread {
@@ -826,6 +835,175 @@ class ProjectChatActivity : AppCompatActivity() {
     }
 
     // ---------------- GitHub Actions: Compilar + Auto-corrección ----------------
+
+
+    private fun mostrarDialogoRamas() {
+        val p = store.get(session.id, projectId) ?: return
+        if (p.repo.isBlank()) return
+        if (!GitHubAccount.conectado(this)) {
+            Toast.makeText(this, "Conectá tu GitHub en Proyectos para gestionar ramas.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(6))
+        }
+        val info = TextView(this).apply {
+            text = "Repo: ${p.repo}\nRama activa: ${p.rama.ifBlank { "principal (default)" }}\nCargando ramas…"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 12f
+        }
+        box.addView(info)
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        box.addView(listBox)
+
+        val nuevaIn = EditText(this).apply {
+            hint = ProjectStore.suggestBranchName(p.nombre)
+            setSingleLine(true)
+        }
+        box.addView(nuevaIn)
+
+        var dlg: AlertDialog? = null
+        val crearBtn = TextView(this).apply {
+            text = "+ CREAR Y USAR RAMA NUEVA"
+            textSize = 11f
+            setTextColor(Color.parseColor("#0B1120"))
+            setBackgroundColor(Color.parseColor("#38BDF8"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            gravity = android.view.Gravity.CENTER
+            setOnClickListener {
+                val nombre = ProjectStore.sanitizeBranchName(nuevaIn.text.toString().ifBlank { ProjectStore.suggestBranchName(p.nombre) })
+                if (nombre.isBlank()) {
+                    Toast.makeText(this@ProjectChatActivity, "Nombre de rama inválido.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                info.text = "Creando rama $nombre…"
+                thread(name = "me2-new-branch") {
+                    val res = GitHubAccount.crearRama(this@ProjectChatActivity, p.repo, nombre)
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        res.onSuccess { creada ->
+                            val updated = p.copy(rama = creada)
+                            store.update(session.id, updated)
+                            binding.projectBranch.text = "RAMA: $creada · cambiar / PR ›"
+                            Toast.makeText(this@ProjectChatActivity, "Rama activa: $creada", Toast.LENGTH_SHORT).show()
+                            dlg?.dismiss()
+                        }.onFailure {
+                            info.text = "Error creando rama: " + GitHubAccount.mensajeError(it)
+                        }
+                    }
+                }
+            }
+        }
+        box.addView(crearBtn)
+
+        var defaultBranch = "main"
+        val prBtn = TextView(this).apply {
+            text = "CREAR PULL REQUEST A MAIN"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+            visibility = if (p.rama.isNotBlank()) View.VISIBLE else View.GONE
+            setOnClickListener {
+                val head = p.rama
+                if (head.isBlank() || head == defaultBranch) {
+                    Toast.makeText(this@ProjectChatActivity, "Ya estás en la rama principal ($defaultBranch).", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                AlertDialog.Builder(this@ProjectChatActivity)
+                    .setTitle("Crear Pull Request")
+                    .setMessage("¿Crear un Pull Request en ${p.repo} desde «$head» hacia «$defaultBranch»?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Crear PR") { _, _ ->
+                        info.text = "Creando Pull Request…"
+                        thread(name = "me2-create-pr") {
+                            val prRes = GitHubAccount.crearPullRequest(
+                                this@ProjectChatActivity,
+                                p.repo,
+                                head = head,
+                                base = defaultBranch,
+                                titulo = "ME2: ${p.nombre} ($head)",
+                                cuerpo = "Cambios trabajados con el equipo de agentes de ME2 en la rama `$head`."
+                            )
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                prRes.onSuccess { url ->
+                                    dlg?.dismiss()
+                                    responderLocal("Creé el Pull Request de «$head» a «$defaultBranch»: $url")
+                                    AlertDialog.Builder(this@ProjectChatActivity)
+                                        .setTitle("Pull Request creado")
+                                        .setMessage(url)
+                                        .setNegativeButton("Cerrar", null)
+                                        .setPositiveButton("Abrir en GitHub") { _, _ ->
+                                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                        }
+                                        .show()
+                                }.onFailure {
+                                    info.text = "No pude crear el PR: " + GitHubAccount.mensajeError(it)
+                                }
+                            }
+                        }
+                    }
+                    .show()
+            }
+        }
+        box.addView(prBtn)
+
+        dlg = AlertDialog.Builder(this)
+            .setTitle("Ramas · ${p.repo}")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Cerrar", null)
+            .create()
+        dlg.show()
+
+        thread(name = "me2-list-branches") {
+            val def = runCatching { GitHubAccount.ramaPorDefecto(this, p.repo) }.getOrDefault("main")
+            val ramas = runCatching { GitHubAccount.listarRamas(this, p.repo) }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                defaultBranch = def
+                prBtn.text = "CREAR PULL REQUEST A $defaultBranch"
+                prBtn.visibility = if (p.rama.isNotBlank() && p.rama != defaultBranch) View.VISIBLE else View.GONE
+                info.text = "Repo: ${p.repo}\nRama activa: ${p.rama.ifBlank { "$defaultBranch (principal)" }}"
+                listBox.removeAllViews()
+                if (ramas.isEmpty()) {
+                    listBox.addView(TextView(this).apply {
+                        text = "No se encontraron ramas remotas."
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        textSize = 11.5f
+                    })
+                } else {
+                    for (rName in ramas) {
+                        val activa = (p.rama.isBlank() && rName == defaultBranch) || p.rama == rName
+                        val row = TextView(this).apply {
+                            text = (if (activa) "● " else "○ ") + rName + (if (rName == defaultBranch) " (principal)" else "")
+                            setTextColor(if (activa) Color.parseColor("#38BDF8") else Color.WHITE)
+                            textSize = 12.5f
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                            setBackgroundColor(if (activa) Color.parseColor("#0F172A") else Color.TRANSPARENT)
+                            setOnClickListener {
+                                val nextRama = if (rName == defaultBranch) "" else rName
+                                store.update(session.id, p.copy(rama = nextRama))
+                                binding.projectBranch.text = "RAMA: " + nextRama.ifBlank { defaultBranch } + " · cambiar / PR ›"
+                                Toast.makeText(this@ProjectChatActivity, "Rama activa: $rName", Toast.LENGTH_SHORT).show()
+                                dlg?.dismiss()
+                            }
+                        }
+                        listBox.addView(row)
+                    }
+                }
+            }
+        }
+    }
 
     private fun mostrarCompilar() {
         val p = store.get(session.id, projectId) ?: return
@@ -944,9 +1122,10 @@ class ProjectChatActivity : AppCompatActivity() {
         var lastLatestRunId = 0L
 
         fun cargarRuns() {
-            statusLine.text = "Actualizando builds de ${p.repo}…"
+            val ramaBuild = p.rama.ifBlank { lastDefaultBranch }
+            statusLine.text = "Actualizando builds de ${p.repo} ($ramaBuild)…"
             thread(name = "me2-actions-runs") {
-                val res = backend.listActionsRuns(session, token, p.repo)
+                val res = backend.listActionsRuns(session, token, p.repo, p.rama)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     runsContainer.removeAllViews()
@@ -963,7 +1142,7 @@ class ProjectChatActivity : AppCompatActivity() {
                     statusLine.text = if (res.workflows.isEmpty()) {
                         "Todavía no hay workflows en este repo. Elegí una plantilla arriba para crear .github/workflows/me2-build.yml."
                     } else {
-                        "${res.workflows.size} workflow(s) activo(s) · Rama: ${res.defaultBranch}"
+                        "${res.workflows.size} workflow(s) activo(s) · Rama: ${p.rama.ifBlank { res.defaultBranch }}"
                     }
                     if (res.runs.isEmpty()) {
                         runsContainer.addView(TextView(this).apply {
@@ -1071,10 +1250,11 @@ class ProjectChatActivity : AppCompatActivity() {
 
         triggerBtn.setOnClickListener {
             if (lastWorkflowId.isBlank()) return@setOnClickListener
-            statusLine.text = "Disparando compilación en $lastDefaultBranch…"
+            val refDisparo = p.rama.ifBlank { lastDefaultBranch }
+            statusLine.text = "Disparando compilación en $refDisparo…"
             triggerBtn.isEnabled = false
             thread(name = "me2-actions-trigger") {
-                val res = backend.triggerActionsBuild(session, token, p.repo, lastWorkflowId, lastDefaultBranch)
+                val res = backend.triggerActionsBuild(session, token, p.repo, lastWorkflowId, refDisparo)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     triggerBtn.isEnabled = true

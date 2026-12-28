@@ -748,14 +748,14 @@ app.get("/proyectos/actions/plantilla", optionalAuth, identidadObligatoria, (req
 });
 
 app.post("/proyectos/actions/runs", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
-  const { token, repo } = req.body || {};
-  const resultado = await githubActions.listarWorkflowsYRuns({ token, repo });
+  const { token, repo, rama, ref } = req.body || {};
+  const resultado = await githubActions.listarWorkflowsYRuns({ token, repo, rama: rama ?? ref });
   return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
 }));
 
 app.post("/proyectos/actions/disparar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
-  const { token, repo, workflowId, ref } = req.body || {};
-  const resultado = await githubActions.dispararBuild({ token, repo, workflowId, ref });
+  const { token, repo, workflowId, ref, rama } = req.body || {};
+  const resultado = await githubActions.dispararBuild({ token, repo, workflowId, ref: rama ?? ref });
   return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
 }));
 

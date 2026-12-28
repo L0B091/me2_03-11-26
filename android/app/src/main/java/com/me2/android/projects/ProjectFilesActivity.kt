@@ -26,11 +26,13 @@ import kotlin.concurrent.thread
 class ProjectFilesActivity : Activity() {
     companion object {
         const val EXTRA_REPO = "repo"
+        const val EXTRA_RAMA = "rama"
         const val EXTRA_PROJECT_ID = "project_id"
         const val EXTRA_PROYECTO = "proyecto"
     }
 
     private lateinit var repo: String
+    private var rama: String = ""
     private var projectId: String = ""
     private var ruta = ""
     private lateinit var titulo: TextView
@@ -48,6 +50,7 @@ class ProjectFilesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repo = intent.getStringExtra(EXTRA_REPO).orEmpty()
+        rama = ProjectStore.sanitizeBranchName(intent.getStringExtra(EXTRA_RAMA))
         projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         val s = SessionStorage(this).loadUser()
         if (s == null || repo.isBlank()) { finish(); return }
@@ -112,12 +115,12 @@ class ProjectFilesActivity : Activity() {
         ruta = nueva
         editorBox.visibility = View.GONE
         (lista.parent as View).visibility = View.VISIBLE
-        titulo.text = repo + "/" + ruta
+        titulo.text = repo + (if (rama.isNotBlank()) " [$rama]" else "") + "/" + ruta
         estado.text = "Cargando…"
         lista.removeAllViews()
         val pedida = ruta
         thread(name = "me2-repo-list") {
-            val r = runCatching { GitHubAccount.listarCarpeta(this, repo, pedida) }
+            val r = runCatching { GitHubAccount.listarCarpeta(this, repo, pedida, rama) }
             runOnUiThread {
                 if (isFinishing || isDestroyed || pedida != ruta) return@runOnUiThread
                 r.onSuccess { items ->
@@ -142,7 +145,7 @@ class ProjectFilesActivity : Activity() {
     private fun abrirArchivo(r: String) {
         estado.text = "Abriendo " + r + "…"
         thread(name = "me2-repo-file") {
-            val res = runCatching { GitHubAccount.leerArchivoRepo(this, repo, r) }
+            val res = runCatching { GitHubAccount.leerArchivoRepo(this, repo, r, rama) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess { a ->
@@ -190,7 +193,7 @@ class ProjectFilesActivity : Activity() {
                 val destino = r
                 estado.text = "Comprobando…"
                 thread {
-                    val existe = runCatching { GitHubAccount.shaArchivo(this, repo, destino) }
+                    val existe = runCatching { GitHubAccount.shaArchivo(this, repo, destino, rama) }
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         existe.onSuccess { sha ->
@@ -217,8 +220,8 @@ class ProjectFilesActivity : Activity() {
                 val mensaje = msg.text.toString()
                 thread(name = "me2-repo-commit") {
                     val res = runCatching {
-                        val sha = if (creando) null else GitHubAccount.shaArchivo(this, repo, a.ruta) ?: a.sha
-                        GitHubAccount.guardarArchivo(this, repo, a.ruta, texto, mensaje, sha)
+                        val sha = if (creando) null else GitHubAccount.shaArchivo(this, repo, a.ruta, rama) ?: a.sha
+                        GitHubAccount.guardarArchivo(this, repo, a.ruta, texto, mensaje, sha, rama)
                     }
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -234,6 +237,7 @@ class ProjectFilesActivity : Activity() {
                                         titulo = (if (creando) "Creó " else "Editó ") + a.ruta,
                                         detalle = mensaje,
                                         repo = repo,
+                                        rama = rama,
                                         path = a.ruta,
                                         previousContent = if (creando) null else textoOriginal,
                                         existedBefore = !creando,

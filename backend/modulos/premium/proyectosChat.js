@@ -8,8 +8,15 @@ const limpiar = (v, max) => typeof v === "string"
   ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ").trim().slice(0, max)
   : "";
 
-const LIMITES = Object.freeze({ id: 64, nombre: 80, descripcion: 1000, repo: 140, notas: 2000, historial: 40, mensaje: 1200,
+const LIMITES = Object.freeze({ id: 64, nombre: 80, descripcion: 1000, repo: 140, rama: 120, notas: 2000, historial: 40, mensaje: 1200,
   readme: 4000, commits: 10, issues: 10, linea: 200 });
+
+export function validarRamaProyecto(rama) {
+  const r = limpiar(rama, LIMITES.rama);
+  if (!r) return "";
+  if (!/^[A-Za-z0-9._\/-]+$/.test(r) || r.includes("..") || r.includes("//") || r.startsWith("/") || r.endsWith("/")) return "";
+  return r;
+}
 
 function listaLineas(arr, max) {
   if (!Array.isArray(arr)) return [];
@@ -25,6 +32,7 @@ export function normalizarProyecto(p) {
   if (!id || !nombre) return null;
   const repoRaw = limpiar(p.repo, LIMITES.repo);
   const repo = /^[\w.-]+\/[\w.-]+$/.test(repoRaw) ? repoRaw : "";
+  const rama = validarRamaProyecto(p.rama ?? p.branch ?? "");
   const historial = Array.isArray(p.historial)
     ? p.historial.slice(-LIMITES.historial).map(item => ({
         tipo: item?.role === "assistant" || item?.tipo === "asistente" ? "asistente" : "usuario",
@@ -43,7 +51,7 @@ export function normalizarProyecto(p) {
       contenido: typeof x?.contenido === "string" ? x.contenido.replace(/\u0000/g, "").slice(0, 8000) : ""
     })).filter(x => x.ruta) : []
   } : null;
-  return { id, nombre, descripcion: limpiar(p.descripcion, LIMITES.descripcion), repo, notas: limpiar(p.notas, LIMITES.notas), historial, github };
+  return { id, nombre, descripcion: limpiar(p.descripcion, LIMITES.descripcion), repo, rama, notas: limpiar(p.notas, LIMITES.notas), historial, github };
 }
 
 /** Líneas de contexto (hechos) del proyecto activo. */
@@ -52,7 +60,9 @@ export function lineasContexto(proyecto, { premiumActivo = false } = {}) {
   if (!premiumActivo) return ["[PROYECTOS: la sección Proyectos es Premium y este usuario no tiene Premium activo: no uses datos de proyectos.]"];
   const l = ["[PROYECTO ACTIVO: esta conversación es el chat propio del proyecto «" + proyecto.nombre + "» (separado del chat principal de ME2). Respondé dentro de este proyecto.]"];
   if (proyecto.descripcion) l.push("Proyecto — descripción: " + proyecto.descripcion);
-  l.push(proyecto.repo ? "Proyecto — repositorio GitHub vinculado: " + proyecto.repo : "Proyecto — sin repositorio GitHub vinculado.");
+  l.push(proyecto.repo
+    ? ("Proyecto — repositorio GitHub vinculado: " + proyecto.repo + (proyecto.rama ? (" (rama activa: " + proyecto.rama + ")") : ""))
+    : "Proyecto — sin repositorio GitHub vinculado.");
   if (proyecto.notas) l.push("Proyecto — notas: " + proyecto.notas);
   const g = proyecto.github;
   if (g && proyecto.repo) {

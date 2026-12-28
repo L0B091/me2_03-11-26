@@ -260,6 +260,8 @@ class ProjectsActivity : AppCompatActivity() {
         var tipoSeleccionado = "Web"
         var repoSeleccionado = ""
         var crearRepoNuevo = false
+        var estrategiaRama = 0 // 0 = nueva me2/<slug>, 1 = existente, 2 = principal
+        var ramaElegida = ""
         val conectoresElegidos = LinkedHashSet<String>()
         val cfg = ConnectorsStore(this).load()
         cfg.configuredKeys().forEach { conectoresElegidos += it.first }
@@ -367,18 +369,76 @@ class ProjectsActivity : AppCompatActivity() {
             }
             box.addView(cbCrear)
 
+            val ramaSugerida = ProjectStore.suggestBranchName(nombre)
+            val lblRama = TextView(this).apply {
+                text = "Rama de trabajo en GitHub (para no tocar main sin permiso):"
+                textSize = 11.5f
+                setPadding(0, dp(10), 0, dp(4))
+            }
+            box.addView(lblRama)
+            val rgRama = android.widget.RadioGroup(this)
+            val rbNueva = android.widget.RadioButton(this).apply { id = View.generateViewId(); text = "Crear rama nueva ($ramaSugerida) · recomendado" }
+            val rbExist = android.widget.RadioButton(this).apply { id = View.generateViewId(); text = "Elegir rama existente" }
+            val rbMain = android.widget.RadioButton(this).apply { id = View.generateViewId(); text = "Usar rama principal (main / default)" }
+            rgRama.addView(rbNueva); rgRama.addView(rbExist); rgRama.addView(rbMain)
+            val ramaCustomIn = EditText(this).apply {
+                hint = ramaSugerida
+                setText(ramaElegida.ifBlank { ramaSugerida })
+                setSingleLine(true)
+            }
+            val spRamas = Spinner(this).apply { visibility = View.GONE }
+            var ramasCargadas = listOf<String>()
+            fun actualizarVisibilidadRama() {
+                val checked = rgRama.checkedRadioButtonId
+                ramaCustomIn.visibility = if (checked == rbNueva.id) View.VISIBLE else View.GONE
+                spRamas.visibility = if (checked == rbExist.id) View.VISIBLE else View.GONE
+                if (checked == rbExist.id && ghConectado) {
+                    val rName = repoIn.text.toString().trim()
+                    if (rName.contains('/')) {
+                        spRamas.adapter = ArrayAdapter(this@ProjectsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Cargando ramas…"))
+                        thread(name = "me2-wiz-branches") {
+                            val list = runCatching { GitHubAccount.listarRamas(this@ProjectsActivity, rName) }.getOrDefault(emptyList())
+                            runOnUiThread {
+                                if (isFinishing) return@runOnUiThread
+                                ramasCargadas = list
+                                val items = if (list.isEmpty()) listOf("Sin ramas disponibles") else list
+                                spRamas.adapter = ArrayAdapter(this@ProjectsActivity, android.R.layout.simple_spinner_dropdown_item, items)
+                            }
+                        }
+                    } else {
+                        spRamas.adapter = ArrayAdapter(this@ProjectsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Elegí un repo primero"))
+                    }
+                }
+            }
+            rgRama.setOnCheckedChangeListener { _, _ -> actualizarVisibilidadRama() }
+            rgRama.check(when (estrategiaRama) { 1 -> rbExist.id; 2 -> rbMain.id; else -> rbNueva.id })
+            box.addView(rgRama)
+            box.addView(ramaCustomIn)
+            box.addView(spRamas)
+
             AlertDialog.Builder(this)
-                .setTitle("Paso 2/3 · GitHub")
+                .setTitle("Paso 2/3 · GitHub y Rama")
                 .setView(box)
                 .setNegativeButton("‹ Atrás") { _, _ -> paso1() }
                 .setNeutralButton("Sin repo por ahora") { _, _ ->
                     repoSeleccionado = ""
                     crearRepoNuevo = false
+                    ramaElegida = ""
                     paso3()
                 }
                 .setPositiveButton("Siguiente ›") { _, _ ->
                     repoSeleccionado = repoIn.text.toString().trim()
                     crearRepoNuevo = cbCrear.isChecked && ghConectado
+                    estrategiaRama = when (rgRama.checkedRadioButtonId) {
+                        rbExist.id -> 1
+                        rbMain.id -> 2
+                        else -> 0
+                    }
+                    ramaElegida = when (estrategiaRama) {
+                        0 -> ProjectStore.sanitizeBranchName(ramaCustomIn.text.toString()).ifBlank { ramaSugerida }
+                        1 -> ramasCargadas.getOrNull(spRamas.selectedItemPosition).orEmpty()
+                        else -> ""
+                    }
                     paso3()
                 }
                 .show()
@@ -387,22 +447,31 @@ class ProjectsActivity : AppCompatActivity() {
         fun finalizarProyecto() {
             val notasIniciales = "Tipo de proyecto: $tipoSeleccionado."
             val enabledList = conectoresElegidos.toList()
-            val crearEnGithub = crearRepoNuevo && GitHubAccount.conectado(this)
-            if (crearEnGithub) {
-                Toast.makeText(this, "Creando repositorio privado en GitHub…", Toast.LENGTH_SHORT).show()
-                thread(name = "me2-create-repo") {
-                    val created = runCatching { GitHubAccount.crearRepo(this, nombre, descripcion, privado = true) }
-                    runOnUiThread {
-                        if (isFinishing) return@runOnUiThread
-                        val repoFinal = created.getOrElse {
-                            Toast.makeText(this, "No pude crear el repo: " + GitHubAccount.mensajeError(it), Toast.LENGTH_LONG).show()
+            val ghOk = GitHubAccount.conectado(this)
+            val crearEnGithub = crearRepoNuevo && ghOk
+            val crearRamaNueva = estrategiaRama == 0 && ramaElegida.isNotBlank() && ghOk
+            if (crearEnGithub || (crearRamaNueva && repoSeleccionado.contains('/'))) {
+                Toast.makeText(this, if (crearEnGithub) "Creando repo y rama en GitHub…" else "Creando rama $ramaElegida en GitHub…", Toast.LENGTH_SHORT).show()
+                thread(name = "me2-create-repo-branch") {
+                    val repoFinal = if (crearEnGithub) {
+                        runCatching { GitHubAccount.crearRepo(this, nombre, descripcion, privado = true) }.getOrElse {
+                            runOnUiThread { Toast.makeText(this, "No pude crear el repo: " + GitHubAccount.mensajeError(it), Toast.LENGTH_LONG).show() }
                             repoSeleccionado
                         }
-                        abrirProyectoCreado(uid, nombre, descripcion, repoFinal, notasIniciales, tipoSeleccionado, enabledList)
+                    } else repoSeleccionado
+                    val ramaFinal = if (crearRamaNueva && repoFinal.contains('/')) {
+                        GitHubAccount.crearRama(this, repoFinal, ramaElegida).getOrElse {
+                            runOnUiThread { Toast.makeText(this, "No pude crear la rama $ramaElegida (usando principal): " + GitHubAccount.mensajeError(it), Toast.LENGTH_LONG).show() }
+                            ""
+                        }
+                    } else ramaElegida
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        abrirProyectoCreado(uid, nombre, descripcion, repoFinal, notasIniciales, tipoSeleccionado, enabledList, ramaFinal)
                     }
                 }
             } else {
-                abrirProyectoCreado(uid, nombre, descripcion, repoSeleccionado, notasIniciales, tipoSeleccionado, enabledList)
+                abrirProyectoCreado(uid, nombre, descripcion, repoSeleccionado, notasIniciales, tipoSeleccionado, enabledList, ramaElegida)
             }
         }
 
@@ -454,12 +523,17 @@ class ProjectsActivity : AppCompatActivity() {
         repo: String,
         notas: String,
         tipo: String,
-        enabledConnectors: List<String>
+        enabledConnectors: List<String>,
+        rama: String = ""
     ) {
-        val creado = store.create(uid, nombre, descripcion, repo, notas, enabledConnectors)
+        val creado = store.create(uid, nombre, descripcion, repo, notas, enabledConnectors, rama)
         val resumen = buildString {
             append("¡Listo! Arranquemos con «").append(creado.nombre).append("» (").append(tipo).append(").")
-            if (creado.repo.isNotBlank()) append(" Repo vinculado: ").append(creado.repo).append(".")
+            if (creado.repo.isNotBlank()) {
+                append(" Repo vinculado: ").append(creado.repo)
+                if (creado.rama.isNotBlank()) append(" (rama: ").append(creado.rama).append(")")
+                append(".")
+            }
             if (enabledConnectors.isNotEmpty()) append(" Conectores habilitados: ").append(enabledConnectors.size).append(".")
             append(" Soy tu Agente Orquestador y coordino a Backend, Frontend y Publicidad. ¿Qué querés que ataquemos primero?")
         }
@@ -539,8 +613,12 @@ class ProjectsActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val p = items[position]
             holder.title.text = p.nombre
-            holder.sub.text = listOfNotNull(p.repo.takeIf { it.isNotBlank() }?.let { "GitHub: " + it },
-                p.descripcion.takeIf { it.isNotBlank() }, (p.historial.size.toString() + " mensajes")).joinToString(" · ")
+            holder.sub.text = listOfNotNull(
+                p.repo.takeIf { it.isNotBlank() }?.let { "GitHub: " + it },
+                p.rama.takeIf { it.isNotBlank() }?.let { "rama: " + it },
+                p.descripcion.takeIf { it.isNotBlank() },
+                (p.historial.size.toString() + " mensajes")
+            ).joinToString(" · ")
             holder.box.setOnClickListener { onOpen(p) }
             holder.box.setOnLongClickListener { onLong(p); true }
         }

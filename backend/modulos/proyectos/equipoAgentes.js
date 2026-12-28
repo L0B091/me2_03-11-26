@@ -183,12 +183,23 @@ function validarRutaArchivo(ruta) {
   return r;
 }
 
-export async function leerArchivoGitHub({ repo, ruta, githubToken, fetchImpl = fetch }) {
+export function validarRama(rama) {
+  const r = String(rama || "").trim();
+  if (!r) return "";
+  if (r.length > 120 || !/^[A-Za-z0-9._\/-]+$/.test(r) || r.includes("..") || r.includes("//") || r.startsWith("/") || r.endsWith("/")) return "";
+  return r;
+}
+
+export async function leerArchivoGitHub({ repo, ruta, rama, branch, githubToken, fetchImpl = fetch }) {
   const repoOk = validarRepo(repo);
   const rutaOk = validarRutaArchivo(ruta);
+  const rawRama = String(rama ?? branch ?? "").trim();
+  const ramaOk = validarRama(rawRama);
+  if (rawRama && !ramaOk) return { ok: false, motivo: "rama_invalida" };
   if (!repoOk || !rutaOk || !githubToken) return { ok: false, motivo: "parametros_invalidos" };
   const encodedPath = rutaOk.split("/").map(encodeURIComponent).join("/");
-  const res = await fetchImpl("https://api.github.com/repos/" + repoOk + "/contents/" + encodedPath, {
+  const refQuery = ramaOk ? ("?ref=" + encodeURIComponent(ramaOk)) : "";
+  const res = await fetchImpl("https://api.github.com/repos/" + repoOk + "/contents/" + encodedPath + refQuery, {
     headers: {
       Authorization: "Bearer " + githubToken,
       Accept: "application/vnd.github+json",
@@ -200,20 +211,24 @@ export async function leerArchivoGitHub({ repo, ruta, githubToken, fetchImpl = f
   const data = await res.json();
   if (Array.isArray(data)) {
     const listado = data.slice(0, 40).map(x => x.name).filter(Boolean).join(", ");
-    return { ok: true, ruta: rutaOk, esDirectorio: true, contenido: listado, sha: null };
+    return { ok: true, ruta: rutaOk, rama: ramaOk || null, esDirectorio: true, contenido: listado, sha: null };
   }
   const contenido = data?.encoding === "base64" && data?.content
     ? Buffer.from(String(data.content).replace(/\n/g, ""), "base64").toString("utf8").slice(0, 8000)
     : "";
-  return { ok: true, ruta: rutaOk, esDirectorio: false, contenido, sha: data?.sha || null };
+  return { ok: true, ruta: rutaOk, rama: ramaOk || null, esDirectorio: false, contenido, sha: data?.sha || null };
 }
 
-export async function commitArchivoGitHub({ repo, ruta, contenido, mensaje, githubToken, fetchImpl = fetch }) {
+export async function commitArchivoGitHub({ repo, ruta, contenido, mensaje, rama, branch, githubToken, fetchImpl = fetch }) {
   const repoOk = validarRepo(repo);
   const rutaOk = validarRutaArchivo(ruta);
+  const rawRama = String(rama ?? branch ?? "").trim();
+  const ramaOk = validarRama(rawRama);
+  if (rawRama && !ramaOk) return { ok: false, motivo: "rama_invalida" };
   if (!repoOk || !rutaOk || !githubToken) return { ok: false, motivo: "parametros_invalidos" };
   const encodedPath = rutaOk.split("/").map(encodeURIComponent).join("/");
   const url = "https://api.github.com/repos/" + repoOk + "/contents/" + encodedPath;
+  const refUrl = ramaOk ? (url + "?ref=" + encodeURIComponent(ramaOk)) : url;
   const headers = {
     Authorization: "Bearer " + githubToken,
     Accept: "application/vnd.github+json",
@@ -222,7 +237,7 @@ export async function commitArchivoGitHub({ repo, ruta, contenido, mensaje, gith
   };
   let sha = null;
   try {
-    const prev = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10000) });
+    const prev = await fetchImpl(refUrl, { headers, signal: AbortSignal.timeout(10000) });
     if (prev.ok) {
       const prevJson = await prev.json();
       if (prevJson && typeof prevJson.sha === "string") sha = prevJson.sha;
@@ -233,6 +248,7 @@ export async function commitArchivoGitHub({ repo, ruta, contenido, mensaje, gith
     content: Buffer.from(String(contenido || ""), "utf8").toString("base64")
   };
   if (sha) body.sha = sha;
+  if (ramaOk) body.branch = ramaOk;
   const res = await fetchImpl(url, {
     method: "PUT",
     headers,
@@ -241,7 +257,7 @@ export async function commitArchivoGitHub({ repo, ruta, contenido, mensaje, gith
   });
   if (!res.ok) return { ok: false, motivo: "github_http_" + res.status };
   const data = await res.json().catch(() => null);
-  return { ok: true, ruta: rutaOk, commitSha: data?.commit?.sha || null };
+  return { ok: true, ruta: rutaOk, rama: ramaOk || null, commitSha: data?.commit?.sha || null };
 }
 
 // ---------------------------------------------------------------- Reportes al agente principal de ME2
@@ -317,9 +333,10 @@ function promptEspecialista(agente, proyecto, contextoLineas, conectoresActivos 
     frontend: "Sos el AGENTE FRONTEND del proyecto. Te reportás ÚNICAMENTE al Agente Orquestador (nunca al usuario). Trabajás sobre pantallas, layouts, componentes UI/UX, código Android/web y repositorio GitHub.",
     publicidad: "Sos el AGENTE PUBLICIDAD del proyecto. Te reportás ÚNICAMENTE al Agente Orquestador (nunca al usuario). Trabajás sobre posicionamiento, copy para anuncios, estrategia de lanzamiento, crecimiento e investigación de competencia/mercado."
   };
+  const etiquetaRama = proyecto.rama ? (" (rama: " + proyecto.rama + ")") : "";
   const reglaRepo = (agente === "backend" || agente === "frontend") && proyecto.repo
     ? [
-        "Si necesitás proponer un archivo nuevo o modificado para el repo " + proyecto.repo + ", usá EXACTAMENTE:",
+        "Si necesitás proponer un archivo nuevo o modificado para el repo " + proyecto.repo + etiquetaRama + ", usá EXACTAMENTE:",
         '<<<ME2_ARCHIVO ruta="carpeta/archivo.ext" mensaje="mensaje del commit">>>',
         "(contenido completo del archivo)",
         "<<<FIN_ME2_ARCHIVO>>>",
@@ -708,7 +725,7 @@ export async function ejecutarEquipoProyecto({
           actualizarTraza(ghTrazaId, { estado: "listo", detalle: "Leído desde contexto del repo (" + localHit.contenido.length + " chars)" });
         } else if (githubToken) {
           try {
-            const leido = await leerArchivoGitHub({ repo: proyectoNorm.repo, ruta, githubToken, fetchImpl });
+            const leido = await leerArchivoGitHub({ repo: proyectoNorm.repo, ruta, rama: proyectoNorm.rama, githubToken, fetchImpl });
             if (leido.ok) {
               herramientasUsadas.push("github_leer");
               notasHerramientas.push("[GITHUB " + proyectoNorm.repo + " — " + ruta + "]\n" + leido.contenido);
@@ -737,7 +754,7 @@ export async function ejecutarEquipoProyecto({
         meta: { repo: proyectoNorm.repo, accion: "actions_leer" }
       });
       try {
-        const resRuns = await githubActions.listarWorkflowsYRuns({ token: githubToken, repo: proyectoNorm.repo, fetchImpl });
+        const resRuns = await githubActions.listarWorkflowsYRuns({ token: githubToken, repo: proyectoNorm.repo, rama: proyectoNorm.rama, fetchImpl });
         if (resRuns.ok) {
           herramientasUsadas.push("github_actions_leer");
           const lines = [`[GITHUB ACTIONS ${proyectoNorm.repo}] Workflows: ${resRuns.workflows.map(w => w.path || w.name).join(", ") || "ninguno"}`];
@@ -861,7 +878,7 @@ export async function ejecutarEquipoProyecto({
           estado: "en_curso",
           titulo: "GitHub: " + cambio.ruta,
           detalle: autoCommit && githubToken ? "Aplicando commit automático…" : "Cambio propuesto para confirmar",
-          meta: { repo: proyectoNorm.repo, archivo: cambio.ruta, accion: autoCommit && githubToken ? "commit" : "proponer" }
+          meta: { repo: proyectoNorm.repo, rama: proyectoNorm.rama || null, archivo: cambio.ruta, accion: autoCommit && githubToken ? "commit" : "proponer" }
         });
         if (autoCommit && githubToken) {
           try {
@@ -870,6 +887,7 @@ export async function ejecutarEquipoProyecto({
               ruta: cambio.ruta,
               contenido: cambio.contenido,
               mensaje: cambio.mensaje,
+              rama: proyectoNorm.rama,
               githubToken,
               fetchImpl
             });
@@ -884,7 +902,7 @@ export async function ejecutarEquipoProyecto({
         } else {
           actualizarTraza(ghWriteId, { estado: "listo", detalle: "Propuesta lista: " + cambio.mensaje });
         }
-        cambiosRepoTotales.push({ ...cambio, autoCommitAplicado });
+        cambiosRepoTotales.push({ ...cambio, rama: proyectoNorm.rama || null, autoCommitAplicado });
       }
     }
 
@@ -1074,6 +1092,7 @@ export default {
   extraerPensamiento,
   extraerCambiosRepo,
   parsearPlanOrquestador,
+  validarRama,
   leerArchivoGitHub,
   commitArchivoGitHub,
   guardarReporteProyecto,
