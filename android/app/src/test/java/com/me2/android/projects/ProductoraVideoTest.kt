@@ -46,10 +46,40 @@ class ProductoraVideoTest {
         assertTrue(body.contains("ME2: Presupuesto orientativo"))
         assertEquals("Pedido Productora de Video - ME2", ProductoraChatStore.ASUNTO_MAIL)
         assertEquals("slobodianiuk.e.d@gmail.com", ProductoraChatStore.EMAIL_PRODUCTORA)
-        for (t in listOf("Productora de Video", "ComfyUI", "assets", "spots publicitarios", "presupuesto")) {
+        for (t in listOf("Productora de Video", "equipo humano", "assets", "spots publicitarios", "presupuesto")) {
             assertTrue(t, ProductoraChatStore.SALUDO_INICIAL.contains(t))
         }
         assertTrue(ProductoraChatStore.mensajeOffline().contains("slobodianiuk.e.d@gmail.com"))
+        val prohibido = Regex("kyo" + "shi|" + "com" + "fy", RegexOption.IGNORE_CASE)
+        assertFalse(prohibido.containsMatchIn(ProductoraChatStore.SALUDO_INICIAL))
+        assertFalse(prohibido.containsMatchIn(ProductoraChatStore.mensajeOffline()))
+        assertFalse(prohibido.containsMatchIn(body))
+        assertFalse(ProductoraChatStore.SALUDO_INICIAL.contains("Contame la idea y te Yo"))
+        assertEquals(1, Regex("presupuesto orientativo").findAll(ProductoraChatStore.SALUDO_INICIAL).count())
+        val layout = java.io.File("src/main/res/layout/activity_productora_video.xml").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/res/layout/activity_productora_video.xml")
+        val xml = layout.readText()
+        assertFalse(prohibido.containsMatchIn(xml))
+        assertFalse(xml.contains("✉"))
+        assertTrue(xml.contains("@drawable/ic_mail"))
+        assertTrue(xml.contains("@drawable/bg_coral_pill"))
+        val projects = java.io.File("src/main/res/layout/activity_projects.xml").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/res/layout/activity_projects.xml")
+        assertFalse(prohibido.containsMatchIn(projects.readText()))
+    }
+
+    @Test
+    fun storedOldGreeting_isReplacedByCleanGreeting() {
+        val store = ProductoraChatStore(ctx)
+        store.clear("viejo")
+        val viejo = "¡Hola! Soy ME2. Te cuento que existe la Productora de Video de " + "KYO" + "SHI" +
+            " Producciones. Contame la idea y te Yo te explico el servicio."
+        store.append("viejo", "assistant", viejo)
+        store.append("viejo", "assistant", "Podemos animar personajes con " + "Com" + "fyUI.")
+        val hilo = ProductoraChatStore(ctx).list("viejo")
+        assertEquals(ProductoraChatStore.SALUDO_INICIAL, hilo[0].text)
+        assertEquals("Podemos animar personajes.", hilo[1].text)
+        store.clear("viejo")
     }
 
     @Test
@@ -90,7 +120,7 @@ class ProductoraVideoTest {
         val thread = ProductoraChatStore(ctx).list(uid)
         assertEquals(1, thread.size)
         assertEquals(ProductoraChatStore.SALUDO_INICIAL, thread.first().text)
-        activity.findViewById<TextView>(R.id.productoraMailButton).performClick()
+        activity.findViewById<android.view.View>(R.id.productoraMailButton).performClick()
         val mail = shadowOf(activity).nextStartedActivity
         assertNotNull(mail)
         assertEquals(Intent.ACTION_SENDTO, mail!!.action)

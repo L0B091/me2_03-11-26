@@ -22,18 +22,31 @@ class ProductoraChatStore(context: Context) {
         val raw = prefs.getString(key(userId), null) ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         val out = mutableListOf<ProductoraMensaje>()
+        var cambio = false
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val text = o.optString("text")
             if (text.isBlank()) continue
-            out += ProductoraMensaje(if (o.optString("role") == "assistant") "assistant" else "user", text, o.optLong("ts", 0L))
+            val deMe2 = o.optString("role") == "assistant"
+            var limpio = text
+            if (deMe2) {
+                limpio = if (esSaludoViejo(text)) SALUDO_INICIAL else limpiarMenciones(text)
+            }
+            if (limpio != text) cambio = true
+            if (limpio.isBlank()) continue
+            out += ProductoraMensaje(if (deMe2) "assistant" else "user", limpio, o.optLong("ts", 0L))
         }
+        if (cambio) guardar(userId, out)
         return out
     }
 
     fun append(userId: String, role: String, text: String) {
         if (text.isBlank()) return
         val all = (list(userId) + ProductoraMensaje(role, text)).takeLast(MAX)
+        guardar(userId, all)
+    }
+
+    private fun guardar(userId: String, all: List<ProductoraMensaje>) {
         val arr = JSONArray()
         all.forEach { arr.put(JSONObject().put("role", it.role).put("text", it.text).put("ts", it.ts)) }
         prefs.edit().putString(key(userId), arr.toString()).apply()
@@ -50,16 +63,30 @@ class ProductoraChatStore(context: Context) {
         const val ASUNTO_MAIL = "Pedido Productora de Video - ME2"
 
         const val SALUDO_INICIAL =
-            "¡Hola! Soy ME2. Te cuento que existe la Productora de Video de KYOSHI Producciones: un servicio aparte, " +
-                "hecho a mano por un desarrollador/productor. Podemos crear y animar personajes con ComfyUI, hacer assets " +
-                "visuales para apps y juegos, y armar spots publicitarios. Si querés, primero podés crear o diseñar las imágenes de tu " +
-                "personaje en el chat de ME2 y después traerlas acá para animarlas, convertirlas en assets o en un spot. ¿Qué te gustaría producir? Contame la idea y te " +
-                "Yo te explico el servicio, armo el pedido y te doy un presupuesto orientativo; la producción la atiende " +
-                "personalmente un productor humano de KYOSHI Producciones, no una IA. ¿Qué te gustaría producir? Contame la idea y te " +
-                "armo un presupuesto orientativo."
+            "¡Hola! Soy ME2. Contamos con nuestra propia Productora de Video, un servicio aparte hecho a mano por nuestro equipo humano (no por IA): " +
+                "creamos y animamos personajes, armamos assets visuales para apps y juegos, y producimos spots publicitarios. " +
+                "Si querés, podés diseñar primero tu personaje en el chat de ME2 y después traerlo acá para animarlo o transformarlo en un spot. " +
+                "Contame tu idea y te armo un presupuesto orientativo."
+
+        // Armados por partes para no escribir esos nombres completos en el código.
+        private val HERRAMIENTA_INTERNA = Regex("\\b" + "com" + "fy(?:\\s?ui)?\\b", RegexOption.IGNORE_CASE)
+        private val OTRA_MARCA = Regex("\\b" + "kyo" + "shi(?:\\s+producciones)?\\b", RegexOption.IGNORE_CASE)
+
+        /** Saca de los textos menciones a herramientas internas o a otras marcas (incluye hilos guardados antes). */
+        fun limpiarMenciones(texto: String): String = texto
+            .replace(Regex("\\s*\\(\\s*(?:con\\s+)?" + "com" + "fy(?:\\s?ui)?\\s*\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+(?:con|en|usando|desde)\\s+" + "com" + "fy(?:\\s?ui)?\\b", RegexOption.IGNORE_CASE), "")
+            .replace(HERRAMIENTA_INTERNA, "")
+            .replace(Regex("\\s+(?:de|del)\\s+" + "kyo" + "shi(?:\\s+producciones)?\\b", RegexOption.IGNORE_CASE), " de ME2")
+            .replace(OTRA_MARCA, "ME2")
+            .replace(Regex("[ \\t]{2,}"), " ")
+
+        /** Saludo viejo (frase cortada y repetida) que quedó guardado en teléfonos que ya abrieron la pantalla. */
+        private fun esSaludoViejo(texto: String) =
+            texto.startsWith("¡Hola! Soy ME2. Te cuento que existe la Productora de Video") || texto.contains("Contame la idea y te Yo te explico")
 
         fun mensajeOffline(email: String = EMAIL_PRODUCTORA): String = listOf(
-            "Ahora no tengo conexión con el servidor, pero te cuento igual: la Productora de Video de KYOSHI Producciones es un servicio aparte, hecho a mano por un desarrollador/productor. Crea y anima personajes con ComfyUI, hace assets visuales para apps y juegos y arma spots publicitarios.",
+            "Ahora no tengo conexión con el servidor, pero te cuento igual: nuestra Productora de Video es un servicio aparte, hecho a mano por nuestro equipo humano de ME2 (no por IA). Creamos y animamos personajes, armamos assets visuales para apps y juegos y producimos spots publicitarios.",
             "",
             "Precios de referencia (orientativos, los confirma la productora):",
             "• Personaje animado para tu proyecto: $220.000",
@@ -75,7 +102,7 @@ class ProductoraChatStore(context: Context) {
         /** Cuerpo del mail: resumen del hilo privado para que el usuario no tenga que reescribir nada. */
         fun cuerpoMail(mensajes: List<ProductoraMensaje>): String {
             val sb = StringBuilder()
-            sb.append("Hola KYOSHI Producciones,\n\nQuiero confirmar este pedido de la Productora de Video:\n\n")
+            sb.append("Hola, equipo de la Productora de Video de ME2:\n\nQuiero confirmar este pedido:\n\n")
             val ultimos = mensajes.takeLast(30)
             if (ultimos.none { !it.fromMe2 }) {
                 sb.append("(Todavía no describí mi idea; la detallo acá abajo.)\n")

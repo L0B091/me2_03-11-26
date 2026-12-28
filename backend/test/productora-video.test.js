@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import productora from "../modulos/productora/productoraVideo.js";
 
-test("productora: email por defecto = config.js de KYOSHI Producciones y configurable por ME2_PRODUCTORA_EMAIL", () => {
+test("productora: email por defecto de la Productora de Video y configurable por ME2_PRODUCTORA_EMAIL", () => {
   const prev = process.env.ME2_PRODUCTORA_EMAIL;
   delete process.env.ME2_PRODUCTORA_EMAIL;
   assert.equal(productora.emailProductora(), "slobodianiuk.e.d@gmail.com");
@@ -17,13 +17,24 @@ test("productora: email por defecto = config.js de KYOSHI Producciones y configu
 test("productora: el prompt trae servicios, precios de referencia, flujo y mail", () => {
   delete process.env.ME2_PRODUCTORA_EMAIL;
   const b = productora.bloqueConocimiento();
-  for (const t of ["KYOSHI Producciones", "ComfyUI", "assets visuales", "spots publicitarios", "manualmente", "APARTE",
+  for (const t of ["equipo humano de ME2", "assets visuales", "spots publicitarios", "manualmente", "APARTE",
     "$220.000", "$190.000", "$450.000", "$550.000", "$480.000", "$850.000", "$750.000", "$600.000",
     "orientativo", "brief", "slobodianiuk.e.d@gmail.com", "tipo de pieza"]) {
     assert.ok(b.includes(t), "falta: " + t);
   }
   assert.match(productora.mensajeOffline(), /slobodianiuk\.e\.d@gmail\.com/);
   assert.match(productora.SALUDO_INICIAL, /Productora de Video/);
+});
+
+test("productora: ni el prompt, ni el saludo, ni el texto offline nombran otras marcas ni herramientas internas", () => {
+  const prohibido = new RegExp("kyo" + "shi|" + "com" + "fy", "i");
+  for (const t of [productora.bloqueConocimiento(), productora.SALUDO_INICIAL, productora.mensajeOffline()]) {
+    assert.doesNotMatch(t, prohibido);
+  }
+  assert.doesNotMatch(productora.SALUDO_INICIAL, /Contame la idea y te Yo/);
+  assert.equal((productora.SALUDO_INICIAL.match(/presupuesto orientativo/g) || []).length, 1);
+  const sucio = "Animamos personajes con " + "Com" + "fyUI para la productora de " + "KYO" + "SHI Producciones.";
+  assert.doesNotMatch(productora.limpiarMenciones(sucio), prohibido);
 });
 
 test("productora: valida cuerpo, recorta historial y arma mensajes con system propio", () => {

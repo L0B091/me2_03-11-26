@@ -613,7 +613,7 @@
             android:textColor="@color/me2_accent"
             android:textSize="11sp" />
 
-        <!-- PRODUCTORA DE VIDEO: abre el chat privado de la Productora de Video (KYOSHI Producciones). -->
+        <!-- PRODUCTORA DE VIDEO: abre el chat privado de la Productora de Video de ME2. -->
         <TextView
             android:id="@+id/bitacoraProductoraButton"
             android:layout_width="match_parent"

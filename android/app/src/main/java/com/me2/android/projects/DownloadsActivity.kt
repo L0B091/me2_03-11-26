@@ -110,7 +110,7 @@ class DownloadsActivity : AppCompatActivity() {
             c.addView(label(ApkDownloadsStore.formatSize(apk.sizeBytes) + " · " + fecha(apk.modifiedAt), "#94A3B8", 10.5f))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
             row.addView(action("INSTALAR", "#2AE6D4") { instalar(apk.file) })
-            row.addView(action("BORRAR", "#FB7185") { confirmarBorrar(apk.file) })
+            row.addView(action("BORRAR", "#FF6C74") { confirmarBorrar(apk.file) })
             c.addView(row)
             binding.downloadsLocalList.addView(c)
         }

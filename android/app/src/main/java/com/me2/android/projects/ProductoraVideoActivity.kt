@@ -23,7 +23,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Proyectos → PRODUCTORA DE VIDEO (KYOSHI Producciones).
+ * Proyectos → PRODUCTORA DE VIDEO (equipo de producción de ME2).
  * Chat privado con ME2, con su propio hilo guardado en el teléfono: no toca el chat principal ni los de proyectos.
  * ME2 explica el servicio, arma un presupuesto orientativo y desde acá se contacta a la productora por mail.
  */
@@ -104,7 +104,7 @@ class ProductoraVideoActivity : AppCompatActivity() {
                 val res = r.getOrNull()
                 if (res != null && res.respuesta.isNotBlank()) {
                     res.email?.takeIf { it.contains("@") }?.let { emailProductora = it }
-                    store.append(uid, "assistant", res.respuesta)
+                    store.append(uid, "assistant", ProductoraChatStore.limpiarMenciones(res.respuesta))
                     render()
                 } else {
                     responderLocal(ProductoraChatStore.mensajeOffline(emailProductora))

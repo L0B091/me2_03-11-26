@@ -10,11 +10,9 @@
     android:paddingEnd="6dp"
     android:paddingBottom="8dp">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
         android:paddingStart="6dp"
         android:paddingEnd="6dp">
 
@@ -22,63 +20,65 @@
             android:id="@+id/productoraBack"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
             android:padding="8dp"
             android:text="‹"
             android:textColor="@color/me2_accent"
             android:textSize="26sp" />
 
-        <LinearLayout
-            android:layout_width="0dp"
+        <TextView
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:letterSpacing="0.12"
-                android:maxLines="1"
-                android:text="PRODUCTORA DE VIDEO"
-                android:textColor="@color/me2_accent"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="KYOSHI Producciones · Atención humana, por un productor real"
-                android:textColor="@color/me2_text_secondary"
-                android:textSize="10sp" />
-        </LinearLayout>
+            android:layout_gravity="center"
+            android:ellipsize="end"
+            android:letterSpacing="0.12"
+            android:maxLines="1"
+            android:text="PRODUCTORA DE VIDEO"
+            android:textColor="@color/me2_accent"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/productoraNueva"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="end|center_vertical"
             android:padding="8dp"
             android:text="NUEVA"
-            android:textColor="@color/me2_text_secondary"
+            android:textColor="@color/me2_danger"
             android:textSize="9.5sp" />
-    </LinearLayout>
+    </FrameLayout>
 
-    <TextView
+    <LinearLayout
         android:id="@+id/productoraMailButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="8dp"
-        android:background="@drawable/bg_widget_accent_pill"
+        android:background="@drawable/bg_coral_pill"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center"
-        android:letterSpacing="0.10"
-        android:paddingVertical="10dp"
-        android:text="✉  CONTACTAR POR MAIL"
-        android:textColor="#0B1220"
-        android:textSize="11.5sp"
-        android:textStyle="bold" />
+        android:orientation="horizontal"
+        android:paddingVertical="10dp">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_mail"
+            app:tint="#FFFFFF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.10"
+            android:text="CONTACTAR POR MAIL"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/productoraEstado"

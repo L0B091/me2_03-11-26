@@ -692,7 +692,7 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
   });
 }));
 
-// Productora de Video (KYOSHI Producciones): chat privado del apartado, sin memoria ni historial del chat principal.
+// Productora de Video de ME2: chat privado del apartado, sin memoria ni historial del chat principal.
 app.post("/productora/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
   const v = productoraVideo.validarCuerpo(req.body);
   if (v.error) return res.status(v.status || 400).json({ ok: false, error: v.error });

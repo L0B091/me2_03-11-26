@@ -77,7 +77,7 @@
                 android:layout_marginTop="22dp"
                 android:letterSpacing="0.12"
                 android:text="DISPONIBLES EN GITHUB"
-                android:textColor="@color/me2_accent"
+                android:textColor="@color/me2_danger"
                 android:textSize="10sp" />
 
             <TextView
