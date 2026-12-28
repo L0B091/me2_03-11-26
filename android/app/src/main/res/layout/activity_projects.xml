@@ -337,7 +337,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Vinculá tu GitHub para elegir tus repositorios y que ME2 lea README, commits e issues de cada proyecto."
+                android:text="Conectá tu cuenta de GitHub en un toque (podés entrar con Google desde el navegador) para guardar y compilar tus proyectos."
                 android:textColor="@color/me2_text_secondary"
                 android:textSize="11sp" />
 
@@ -369,7 +369,9 @@
                 android:text="CONECTAR GITHUB MANUALMENTE"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                android:visibility="gone"
+                />
         </LinearLayout>
 
         <!-- GitHub ya vinculado: usuario conectado + desconectar. -->

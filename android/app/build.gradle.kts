@@ -58,10 +58,12 @@ val googleWebClientId = firstNonBlank(
     System.getenv("ME2_ANDROID_GOOGLE_WEB_CLIENT_ID")
 )
 
+// Client ID público de la OAuth App de ME2 (Device Flow habilitado). Se puede reemplazar con ME2_GITHUB_CLIENT_ID.
 val githubClientId = firstNonBlank(
     System.getenv("ME2_GITHUB_CLIENT_ID"),
     findProperty("ME2_GITHUB_CLIENT_ID") as String?,
-    localProps.getProperty("ME2_GITHUB_CLIENT_ID")
+    localProps.getProperty("ME2_GITHUB_CLIENT_ID"),
+    "Ov23lihEsucAvMVFWnfr"
 )
 
 val googleLoginEnabled = firstNonBlank(

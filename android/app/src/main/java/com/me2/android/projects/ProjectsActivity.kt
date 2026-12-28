@@ -30,6 +30,11 @@ import kotlin.concurrent.thread
 
 /** Bitácora → «Proyectos»: + Nuevo proyecto, proyectos existentes y conexión con el GitHub del propio usuario. */
 class ProjectsActivity : AppCompatActivity() {
+    companion object {
+        const val GITHUB_CONNECT_HELP =
+            "Conectá tu cuenta de GitHub en un toque (podés entrar con Google desde el navegador) para guardar y compilar tus proyectos."
+    }
+
     private lateinit var binding: ActivityProjectsBinding
     private lateinit var store: ProjectStore
     private var session: UserSession? = null
@@ -93,17 +98,12 @@ class ProjectsActivity : AppCompatActivity() {
             if (repos.isEmpty()) thread { repos = runCatching { GitHubAccount.listarRepos(this) }.getOrDefault(emptyList()) }
             return
         }
-        binding.githubManualButton.visibility = View.VISIBLE
-        if (!GitHubAccount.configurado) {
-            binding.githubBannerTitle.text = "Conectá tu cuenta de GitHub"
-            binding.githubStatus.text = "Agregá tu cuenta de GitHub con un token personal desde «Conectar GitHub manualmente»."
-            binding.githubButton.visibility = View.GONE
-        } else {
-            binding.githubBannerTitle.text = "Conectá tu cuenta de GitHub"
-            binding.githubStatus.text = "Vinculá tu GitHub para elegir tus repositorios y que ME2 lea README, commits e issues de cada proyecto."
-            binding.githubButton.text = "CONECTAR GITHUB"
-            binding.githubButton.visibility = View.VISIBLE
-        }
+        // Solo Device Flow (login de GitHub en el navegador, también con Google). El botón manual queda oculto.
+        binding.githubManualButton.visibility = View.GONE
+        binding.githubBannerTitle.text = "Conectá tu cuenta de GitHub"
+        binding.githubStatus.text = GITHUB_CONNECT_HELP
+        binding.githubButton.text = "CONECTAR GITHUB"
+        binding.githubButton.visibility = if (GitHubAccount.configurado) View.VISIBLE else View.GONE
     }
 
     private fun onGithubButton() {
