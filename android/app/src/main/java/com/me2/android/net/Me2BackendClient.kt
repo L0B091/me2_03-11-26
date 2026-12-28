@@ -59,7 +59,12 @@ data class BackendChatResult(
     /** Acciones deterministas del turno (alarma creada/cancelada en el teléfono, evento agendado). */
     val actions: JSONObject? = null,
     /** Gustos/ubicación extraídos por el backend para guardar en la memoria local primaria. */
-    val memoryFacts: MemoryFacts? = null
+    val memoryFacts: MemoryFacts? = null,
+    val traza: List<com.me2.android.projects.AgentTraceStep> = emptyList(),
+    val equipoEstado: Map<String, com.me2.android.projects.AgentStatusInfo> = emptyMap(),
+    val delegaciones: List<com.me2.android.projects.AgentDelegation> = emptyList(),
+    val cambiosRepo: List<com.me2.android.projects.RepoChangeProposal> = emptyList(),
+    val reporteAgentePrincipal: String? = null
 )
 
 data class MemoryFacts(
@@ -233,7 +238,9 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         /** Rastro de diagnóstico del despertador ([com.me2.android.notifications.Me2AlarmDiag]); va al log del backend. */
         diagAlarmas: JSONArray? = null,
         /** Chat de un proyecto (sección Proyectos): {id, nombre, descripcion, repo, notas, historial, github}. Sin tokens. */
-        proyecto: JSONObject? = null
+        proyecto: JSONObject? = null,
+        /** Reportes recientes enviados por el Orquestador de Proyectos para el agente principal de ME2. */
+        projectReports: JSONArray? = null
     ): BackendChatResult {
         val json = request(
             method = "POST",
@@ -243,7 +250,7 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
                 put("mensaje", message)
                 put("contexto", JSONObject().apply {
                     put("clienteOficial", "android_nativo")
-                    put("memoriaLocal", memory.toBackendContext().apply { calendar?.let { put("calendario", it) } })
+                    put("memoriaLocal", memory.toBackendContext().apply { calendar?.let { put("calendario", it) }; if (projectReports != null && projectReports.length() > 0) put("reportesProyectos", projectReports) })
                     // Premium local (gestor monotributista + proyectos): el orquestador lo transforma y devuelve el estado nuevo.
                     put("premiumLocal", memory.premiumLocalJson())
                     if (proyecto != null) put("proyecto", proyecto)
@@ -299,7 +306,12 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             esperando = json.optJSONObject("conversacion")?.optString("esperando")?.ifBlank { null }?.takeIf { it.startsWith("ESPERANDO") },
             weatherLabel = parseWeatherLabel(json.optJSONObject("clima")),
             actions = json.optJSONObject("acciones"),
-            memoryFacts = parseMemoryFacts(json.optJSONObject("memoriaLocalDelta"))
+            memoryFacts = parseMemoryFacts(json.optJSONObject("memoriaLocalDelta")),
+            traza = com.me2.android.projects.AgentTraceStep.parseList(json.optJSONArray("traza")),
+            equipoEstado = com.me2.android.projects.AgentStatusInfo.parseMap(json.optJSONObject("equipoEstado")),
+            delegaciones = com.me2.android.projects.AgentDelegation.parseList(json.optJSONArray("delegaciones")),
+            cambiosRepo = com.me2.android.projects.RepoChangeProposal.parseList(json.optJSONArray("cambiosRepo")),
+            reporteAgentePrincipal = json.optString("reporteAgentePrincipal").ifBlank { null }
         )
     }
 
@@ -335,6 +347,55 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         if (!o.has("temperatura") || o.isNull("temperatura")) return null
         val t = o.optDouble("temperatura", Double.NaN)
         return if (t.isNaN()) null else "${Math.round(t)}°C"
+    }
+
+    /** Inicia un turno del equipo de 4 agentes de Proyectos (polling en vivo). */
+    fun startProjectTeamJob(
+        session: UserSession,
+        message: String,
+        proyecto: JSONObject,
+        githubToken: String? = null,
+        autoCommit: Boolean = false
+    ): com.me2.android.projects.ProjectTeamJobStatus {
+        val body = JSONObject()
+            .put("mensaje", message)
+            .put("proyecto", proyecto)
+            .put("autoCommit", autoCommit)
+        if (!githubToken.isNullOrBlank()) body.put("githubToken", githubToken)
+        val json = request(
+            method = "POST",
+            path = "/proyectos/equipo/iniciar",
+            authToken = session.authToken,
+            body = body
+        )
+        return parseProjectTeamJob(json)
+    }
+
+    /** Consulta el estado en vivo de un trabajo del equipo de Proyectos. */
+    fun pollProjectTeamJob(session: UserSession, jobId: String): com.me2.android.projects.ProjectTeamJobStatus {
+        val json = request(
+            method = "GET",
+            path = "/proyectos/equipo/estado/$jobId",
+            authToken = session.authToken
+        )
+        return parseProjectTeamJob(json)
+    }
+
+    private fun parseProjectTeamJob(json: JSONObject): com.me2.android.projects.ProjectTeamJobStatus {
+        val resObj = json.optJSONObject("resultado")
+        val trazaArr = resObj?.optJSONArray("traza") ?: json.optJSONArray("traza")
+        val eqObj = resObj?.optJSONObject("equipoEstado") ?: json.optJSONObject("equipoEstado")
+        return com.me2.android.projects.ProjectTeamJobStatus(
+            jobId = json.optString("jobId", ""),
+            estado = json.optString("estado", "en_curso"),
+            equipoEstado = com.me2.android.projects.AgentStatusInfo.parseMap(eqObj),
+            traza = com.me2.android.projects.AgentTraceStep.parseList(trazaArr),
+            reply = resObj?.optString("respuesta")?.ifBlank { null },
+            delegaciones = com.me2.android.projects.AgentDelegation.parseList(resObj?.optJSONArray("delegaciones")),
+            cambiosRepo = com.me2.android.projects.RepoChangeProposal.parseList(resObj?.optJSONArray("cambiosRepo")),
+            reporteAgentePrincipal = resObj?.optString("reporteAgentePrincipal")?.ifBlank { null },
+            error = json.optString("error").ifBlank { null }
+        )
     }
 
     fun evaluateInitiative(

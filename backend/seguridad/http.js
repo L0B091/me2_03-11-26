@@ -136,6 +136,7 @@ export function validarCuerpoChat(body = {}) {
     else {
       const recortada = { ...m };
       if (Array.isArray(m.recentConversation)) recortada.recentConversation = m.recentConversation.slice(-LIMITES_CHAT.historial);
+      if (Array.isArray(m.reportesProyectos)) recortada.reportesProyectos = m.reportesProyectos.slice(-10);
       for (const k of ["persistentMemories", "importantMemories", "gustos", "disgustos", "calendario"]) {
         if (Array.isArray(m[k])) recortada[k] = m[k].slice(-LIMITES_CHAT.memorias);
       }
@@ -150,7 +151,7 @@ const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const RE_BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const RE_JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 const RE_HEX_LARGO = /\b[a-f0-9]{32,}\b/gi;
-const RE_CLAVES = /\b(sk-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9]{10,}|APP_USR-[A-Za-z0-9-]{10,}|TEST-[0-9a-f-]{20,})\b/g;
+const RE_CLAVES = /\b(sk-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9]{10,}|gh[pous]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|APP_USR-[A-Za-z0-9-]{10,}|TEST-[0-9a-f-]{20,})\b/g;
 const VARIABLES_SECRETAS = /(KEY|TOKEN|SECRET|PASSWORD|CLIENT_SECRET)$/i;
 
 export function redactar(valor) {

@@ -72,54 +72,286 @@
             android:textColor="@color/me2_accent"
             android:textSize="10sp" />
     </LinearLayout>
-        <TextView
-            android:id="@+id/offlineBanner"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginTop="2dp"
-            android:letterSpacing="0.08"
-            android:text="Sin conexión · reintentando…"
-            android:textColor="@color/me2_text_muted"
-            android:textSize="10sp"
-            android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/offlineBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="2dp"
+        android:letterSpacing="0.08"
+        android:text="Sin conexión · reintentando…"
+        android:textColor="@color/me2_text_muted"
+        android:textSize="10sp"
+        android:visibility="gone" />
 
-    <!-- Mismo contenedor del avatar que el chat principal (el orquestador decide el clip vía /chat). -->
-    <FrameLayout
-        android:id="@+id/projectVideoContainer"
+    <!-- Panel del Equipo de 4 Agentes: el usuario solo chatea con el Orquestador -->
+    <LinearLayout
+        android:id="@+id/projectAgentsPanel"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/video_container_height"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_panel"
-        android:clipChildren="true"
-        android:clipToOutline="true">
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_widget_card"
+        android:orientation="vertical"
+        android:padding="10dp">
 
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/projectPlayerView"
+        <!-- Cabecera prominente del Agente Orquestador -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:resize_mode="zoom"
-            app:show_buffering="never"
-            app:show_subtitle_button="false"
-            app:surface_type="texture_view"
-            app:use_controller="false" />
-    </FrameLayout>
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.me2.android.projects.AgentAvatarView
+                android:id="@+id/orquestadorAvatar"
+                android:layout_width="46dp"
+                android:layout_height="46dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Agente Orquestador"
+                    android:textColor="@color/me2_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/orquestadorStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Listo · Coordina a Backend, Frontend y Publicidad"
+                    android:textColor="@color/me2_text_secondary"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_message_me2"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="CHAT DIRECTO"
+                android:textColor="@color/me2_accent"
+                android:textSize="8.5sp" />
+        </LinearLayout>
+
+        <!-- Tira de los 3 agentes especialistas (solo interactúan con el Orquestador) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/cardBackend"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="6dp">
+
+                <com.me2.android.projects.AgentAvatarView
+                    android:id="@+id/backendAvatar"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="Backend"
+                        android:textColor="@color/me2_text_primary"
+                        android:textSize="10.5sp" />
+
+                    <TextView
+                        android:id="@+id/backendStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="En espera"
+                        android:textColor="@color/me2_text_muted"
+                        android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/cardFrontend"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="6dp">
+
+                <com.me2.android.projects.AgentAvatarView
+                    android:id="@+id/frontendAvatar"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="Frontend"
+                        android:textColor="@color/me2_text_primary"
+                        android:textSize="10.5sp" />
+
+                    <TextView
+                        android:id="@+id/frontendStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="En espera"
+                        android:textColor="@color/me2_text_muted"
+                        android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/cardPublicidad"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="6dp">
+
+                <com.me2.android.projects.AgentAvatarView
+                    android:id="@+id/publicidadAvatar"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="Publicidad"
+                        android:textColor="@color/me2_text_primary"
+                        android:textSize="10.5sp" />
+
+                    <TextView
+                        android:id="@+id/publicidadStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="En espera"
+                        android:textColor="@color/me2_text_muted"
+                        android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/projectChatRecyclerView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:layout_weight="1"
         android:paddingStart="6dp"
         android:paddingEnd="6dp" />
+
+    <!-- Tarjeta viva estilo Grok «Pensando…» con miniaturas de Web y GitHub en ejecución -->
+    <LinearLayout
+        android:id="@+id/projectThinkingCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_widget_card"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/projectThinkingTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="PENSANDO…"
+            android:textColor="@color/me2_accent"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/projectThinkingDetail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/me2_text_secondary"
+            android:textSize="11sp" />
+
+        <HorizontalScrollView
+            android:id="@+id/projectThinkingMiniScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/projectThinkingMiniStrip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_input"
         android:gravity="center_vertical"
@@ -135,7 +367,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@android:color/transparent"
-            android:hint="@string/message_hint"
+            android:hint="Escribile al Agente Orquestador…"
             android:imeOptions="actionSend"
             android:inputType="textCapSentences|textMultiLine"
             android:maxLines="4"

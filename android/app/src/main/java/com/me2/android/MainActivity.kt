@@ -492,9 +492,48 @@ class MainActivity : AppCompatActivity() {
             maybeAskSilenceCheckIn()
         }
         runCatching { maybeWelcomeBack() }.onFailure { Log.e(TAG, "volviste", it) }
+        runCatching { maybeDeliverProjectReports() }.onFailure { Log.e(TAG, "reportes-proyectos", it) }
     }
 
     /** Volvió al frente (o se reabrió con sesión): saludo SALUDO + frase variada, por el gate de tipeo. */
+    private fun setMainThinking(active: Boolean) {
+        if (!::binding.isInitialized) return
+        val pill = binding.mainThinkingPill
+        pill.animate().cancel()
+        if (active) {
+            pill.visibility = View.VISIBLE
+            pill.alpha = 0.45f
+            pill.animate().alpha(1f).setDuration(650L).withEndAction {
+                if (pill.visibility == View.VISIBLE) {
+                    pill.animate().alpha(0.45f).setDuration(650L).withEndAction {
+                        if (pill.visibility == View.VISIBLE) setMainThinking(true)
+                    }.start()
+                }
+            }.start()
+        } else {
+            pill.alpha = 1f
+            pill.visibility = View.GONE
+        }
+    }
+
+    /** Entrega reportes nuevos que el Agente Orquestador de Proyectos dejó para el agente principal de ME2. */
+    private fun maybeDeliverProjectReports() {
+        if (!::currentSession.isInitialized || !::localMemoryStore.isInitialized) return
+        val reportsStore = com.me2.android.projects.ProjectReportsStore(this)
+        val unread = reportsStore.unreadReports(currentSession.id)
+        if (unread.isEmpty()) return
+        val text = if (unread.size == 1) {
+            val r = unread.first()
+            "Reporte de Proyectos (${r.projectName.ifBlank { "Proyecto" }}): ${r.summary}"
+        } else {
+            "Novedades del equipo de Proyectos:\n" + unread.takeLast(3).joinToString("\n") { r ->
+                "• ${r.projectName.ifBlank { "Proyecto" }}: ${r.summary}"
+            }
+        }
+        reportsStore.markDelivered(currentSession.id, unread.map { it.id })
+        appendAssistantReply(text, "ONLINE", "SYNC", typewriter = false, applyAvatar = false)
+    }
+
     private fun maybeWelcomeBack() {
         val prefs = getSharedPreferences(PREFS_WELCOME, MODE_PRIVATE)
         val now = SystemClock.elapsedRealtime()
@@ -1070,15 +1109,18 @@ class MainActivity : AppCompatActivity() {
 
         val memorySnapshot = localMemoryStore.load(currentSession.id)
         binding.sendButton.isEnabled = false
+        setMainThinking(true)
         thread {
             runCatching {
                 val diag = com.me2.android.notifications.Me2AlarmDiag.pending(this@MainActivity)
+                val projReports = com.me2.android.projects.ProjectReportsStore(this@MainActivity).recentForBackend(currentSession.id)
                 backendClient.sendChat(currentSession, memorySnapshot, content, initiative, effectiveLocation(memorySnapshot), alarmaRespondida,
-                    calendarStore.backendContext(currentSession.id), diag)
+                    calendarStore.backendContext(currentSession.id), diag, projectReports = projReports)
                     .also { com.me2.android.notifications.Me2AlarmDiag.ack(this@MainActivity, diag?.length() ?: 0) }
             }.onSuccess { result ->
                 runOnUiThread {
                     binding.sendButton.isEnabled = true
+                    setMainThinking(false)
                     applyChatResult(result)
                 }
             }.onFailure { error ->
@@ -1087,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
                 com.me2.android.net.BackendReachability.probeNow()
                 runOnUiThread {
                     binding.sendButton.isEnabled = true
+                    setMainThinking(false)
                     if (currentSession.isDemo) {
                         // En debug se agrega el tipo de error (diagnóstico en el teléfono real, sin adb).
                         appendAssistantReply(
@@ -1143,10 +1186,10 @@ class MainActivity : AppCompatActivity() {
             val cue = result.audiovisual
             playTypingThen(com.me2.android.media.TypingGate.elegir(reply, result.escribiendo),
                 AvatarCueMapper.fromCue(cue) ?: AvatarCueMapper.fromLegacy(state, detail)) {
-                appendAssistantReply(reply, state, detail, typewriter = true, cue = cue, applyAvatar = false)
+                appendAssistantReply(reply, state, detail, typewriter = true, cue = cue, applyAvatar = false, trace = result.traza)
             }
         } else if (result.reply.isNotBlank() || result.media == null) {
-            appendAssistantReply(result.reply, state, detail, typewriter = true, cue = result.audiovisual)
+            appendAssistantReply(result.reply, state, detail, typewriter = true, cue = result.audiovisual, trace = result.traza)
         } else {
             applyAssistantAvatarState(state, detail, result.audiovisual)
         }
@@ -1292,10 +1335,11 @@ class MainActivity : AppCompatActivity() {
         detail: String,
         typewriter: Boolean = false,
         cue: AudiovisualCue? = null,
-        applyAvatar: Boolean = true
+        applyAvatar: Boolean = true,
+        trace: List<com.me2.android.projects.AgentTraceStep> = emptyList()
     ) {
         // Typewriter lo re-dispara el adapter en bind/tap para cualquier burbuja ME2.
-        val me2Reply = ChatMessage(reply, true, animateTypewriter = true)
+        val me2Reply = ChatMessage(reply, true, animateTypewriter = true, trace = trace)
         fullConversation += me2Reply
         visibleConversation += me2Reply
         localMemoryStore.appendAssistantMessage(currentSession.id, reply)

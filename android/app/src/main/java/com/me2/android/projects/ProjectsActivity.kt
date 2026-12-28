@@ -46,6 +46,10 @@ class ProjectsActivity : AppCompatActivity() {
         binding.githubManualButton.setOnClickListener { dialogGithubManual() }
         binding.githubDisconnectButton.setOnClickListener { GitHubAccount.desconectar(this); repos = emptyList(); renderGithub() }
         binding.projectsList.layoutManager = LinearLayoutManager(this)
+        binding.previewAvatarOrquestador.configure(AgentAvatarView.Role.ORQUESTADOR, AgentAvatarView.State.IDLE)
+        binding.previewAvatarBackend.configure(AgentAvatarView.Role.BACKEND, AgentAvatarView.State.IDLE)
+        binding.previewAvatarFrontend.configure(AgentAvatarView.Role.FRONTEND, AgentAvatarView.State.IDLE)
+        binding.previewAvatarPublicidad.configure(AgentAvatarView.Role.PUBLICIDAD, AgentAvatarView.State.IDLE)
     }
 
     override fun onResume() {

@@ -20,6 +20,7 @@ import adultMode from "../modulos/premium/adultMode.js";
 import flujoPremium from "../modulos/premium/flujoPremium.js";
 import premiumLocal from "../modulos/premium/premiumLocal.js";
 import proyectosChat from "../modulos/premium/proyectosChat.js";
+import equipoAgentes from "../modulos/proyectos/equipoAgentes.js";
 import busquedaWeb from "../herramientas/busquedaWeb.js";
 import navegacionWeb from "../herramientas/navegacionWeb.js";
 import backupManager from "../modulos/premium/backupManager.js";
@@ -375,6 +376,16 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let premiumLocalRes = null;
   try {
     if (proyectoTurno) extra.push(...proyectosChat.lineasContexto(proyectoTurno, { premiumActivo: premium.premiumActivo }));
+    if (!proyectoTurno) {
+      const repLocal = Array.isArray(contexto.memoriaLocal?.reportesProyectos)
+        ? contexto.memoriaLocal.reportesProyectos.map(r => typeof r === "string" ? r.trim() : String(r?.resumen || "").trim()).filter(Boolean).slice(-5)
+        : [];
+      const repSrv = equipoAgentes.obtenerReportesPendientes(userId).map(r => (r.proyectoNombre ? ("[" + r.proyectoNombre + "] ") : "") + r.resumen);
+      const todosRep = [...new Set([...repLocal, ...repSrv])].slice(-6);
+      if (todosRep.length) {
+        extra.push("[REPORTES DEL EQUIPO DE PROYECTOS (enviados por el Agente Orquestador para que se lo cuentes al usuario si viene al caso):\n- " + todosRep.join("\n- ") + "]");
+      }
+    }
     premiumLocalRes = premiumLocal.procesar(userId, mensajeUsuario, {
       premiumActivo: premium.premiumActivo, local: contexto.premiumLocal, enTelefono: !persistirEnServidor
     });
@@ -562,8 +573,43 @@ async function orquestador(mensajeUsuario, contexto = {}) {
   let respuesta = null;
   let pistaReaccion = null;
   let pistaGesto = null;
+  let equipoResultado = null;
+  const trazaChat = [];
+  if (lineasWeb.length) {
+    const urlsWeb = lineasWeb.join("\n").match(/https?:\/\/[^\s)\]>]+/g) || [];
+    const primera = urlsWeb[0] || "";
+    let dom = "";
+    try { dom = primera ? new URL(primera).hostname.replace(/^www\./, "") : ""; } catch {}
+    trazaChat.push({
+      id: "web-1",
+      agente: "principal",
+      tipo: "web",
+      estado: "listo",
+      titulo: respuestaNavegacion ? "Navegación web completada" : "Búsqueda web completada",
+      detalle: primera ? ("Consultó " + urlsWeb.length + " resultado(s)" + (dom ? " (" + dom + ")" : "")) : "Información web consultada.",
+      meta: { url: primera, dominio: dom, accion: respuestaNavegacion ? "abrir" : "buscar" }
+    });
+  }
   let debugLLM = { ...dolphinClient.obtenerDiagnostico(), used: false };
-  if (respuestaNavegacion) {
+  if (proyectoTurno && premium.premiumActivo && dolphinClient.estaConfigurado()) {
+    try {
+      equipoResultado = await equipoAgentes.ejecutarEquipoProyecto({
+        userId,
+        mensaje: mensajeUsuario,
+        proyecto: contexto.proyecto,
+        githubToken: typeof contexto.proyecto?.githubToken === "string" ? contexto.proyecto.githubToken : "",
+        autoCommit: contexto.proyecto?.autoCommit === true
+      });
+      if (equipoResultado?.ok && equipoResultado.respuesta) {
+        respuesta = equipoResultado.respuesta;
+        debugLLM = { ...debugLLM, used: true, reason: "equipo_proyectos_4_agentes" };
+      } else {
+        debugLLM = { ...debugLLM, used: false, reason: equipoResultado?.reason || "equipo_proyectos_sin_respuesta" };
+      }
+    } catch (error) {
+      debugLLM = { ...debugLLM, used: false, error: error.message };
+    }
+  } else if (respuestaNavegacion) {
     respuesta = respuestaNavegacion;
     debugLLM = { ...debugLLM, used: true, reason: "navegacion_web" };
   } else if (bridgeResultado?.textoDirecto) {
@@ -575,7 +621,21 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     try {
       const r = await dolphinClient.chat(mensajes, { estado: estadoPersonalidad });
       debugLLM = { ...debugLLM, ...r, respuesta: undefined };
-      respuesta = r.respuesta;
+      if (r.respuesta) {
+        const extrThink = equipoAgentes.extraerPensamiento(r.respuesta);
+        respuesta = extrThink.limpio || r.respuesta;
+        if (extrThink.pensamiento) {
+          trazaChat.unshift({
+            id: "think-1",
+            agente: "principal",
+            tipo: "pensamiento",
+            estado: "listo",
+            titulo: "Razonamiento de ME2",
+            detalle: extrThink.pensamiento,
+            meta: {}
+          });
+        }
+      }
       if (respuesta) ({ texto: respuesta, emoji: pistaReaccion } = reacciones.parsearPista(respuesta));
       if (respuesta) ({ texto: respuesta, gesto: pistaGesto } = reaccionAudiovisual.parsearGesto(respuesta));
     } catch (error) {
@@ -688,6 +748,11 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     premium,
     adultMode: adultResult?.adult || null,
     checkout,
+    equipoEstado: equipoResultado?.equipoEstado || null,
+    delegaciones: equipoResultado?.delegaciones || null,
+    cambiosRepo: equipoResultado?.cambiosRepo || null,
+    reporteAgentePrincipal: equipoResultado?.reporteAgentePrincipal || null,
+    traza: equipoResultado?.traza || (trazaChat.length ? trazaChat : null),
     memoriaLocalDelta: memoriaLocalDelta && (memoriaLocalDelta.gustos.length || memoriaLocalDelta.disgustos.length || memoriaLocalDelta.ubicacion || memoriaLocalDelta.notas?.length)
       ? memoriaLocalDelta : null,
     acciones: premiumLocalRes

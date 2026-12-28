@@ -23,6 +23,27 @@
             android:textSize="10sp" />
 
         <TextView
+            android:id="@+id/traceToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/bg_widget_card"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:textColor="@color/me2_accent"
+            android:textSize="10.5sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/traceContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:maxWidth="300dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/messageText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

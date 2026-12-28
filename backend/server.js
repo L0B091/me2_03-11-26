@@ -5,6 +5,8 @@ import dotenv from "dotenv";
 import { rateLimit } from "express-rate-limit";
 
 import orquestadorChat from "./orquestador/orquestadorChat.js";
+import equipoAgentes from "./modulos/proyectos/equipoAgentes.js";
+import proyectosChat from "./modulos/premium/proyectosChat.js";
 import dolphinClient from "./llm/dolphinClient.js";
 import opencodeBridge from "./herramientas/opencodeBridge.js";
 import horaApi from "./api/hora.js";
@@ -633,9 +635,58 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     premium: resultado?.premium || null,
     adultMode: resultado?.adultMode || null,
     checkout: resultado?.checkout || null,
+    equipoEstado: resultado?.equipoEstado || null,
+    delegaciones: resultado?.delegaciones || null,
+    cambiosRepo: resultado?.cambiosRepo || null,
+    reporteAgentePrincipal: resultado?.reporteAgentePrincipal || null,
+    traza: resultado?.traza || null,
     debug: process.env.NODE_ENV === "development" ? resultado?.debug || null : undefined
   });
 }));
+
+// Equipo de 4 agentes de Proyectos (ejecución secuencial con estado y traza en vivo por polling)
+app.post("/proyectos/equipo/iniciar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { mensaje, proyecto, githubToken, autoCommit } = req.body || {};
+  if (typeof mensaje !== "string" || !mensaje.trim()) {
+    return res.status(400).json({ ok: false, error: "Mensaje inválido" });
+  }
+  if (mensaje.length > 4000) {
+    return res.status(413).json({ ok: false, error: "Mensaje demasiado largo" });
+  }
+  const proyectoNorm = proyectosChat.normalizarProyecto(proyecto);
+  if (!proyectoNorm) {
+    return res.status(400).json({ ok: false, error: "Proyecto inválido" });
+  }
+  const estadoPremium = premiumManager.obtenerEstado(req.identidad);
+  if (!estadoPremium.premiumActivo) {
+    return res.status(403).json({ ok: false, error: "Proyectos requiere ME2 Premium activo" });
+  }
+  const job = equipoAgentes.iniciarTrabajoEquipo({
+    userId: req.identidad,
+    mensaje: mensaje.trim(),
+    proyecto,
+    githubToken: typeof githubToken === "string" ? githubToken.trim() : "",
+    autoCommit: autoCommit === true
+  });
+  return res.status(202).json({ ok: true, ...job });
+}));
+
+app.get("/proyectos/equipo/estado/:jobId", optionalAuth, identidadObligatoria, (req, res) => {
+  const job = equipoAgentes.obtenerEstadoTrabajoEquipo(req.identidad, req.params.jobId);
+  if (!job) return res.status(404).json({ ok: false, error: "Trabajo no encontrado" });
+  return res.json({ ok: true, ...job });
+});
+
+app.get("/proyectos/reportes", optionalAuth, identidadObligatoria, (req, res) => {
+  const reportes = equipoAgentes.obtenerReportesPendientes(req.identidad);
+  return res.json({ ok: true, reportes });
+});
+
+app.post("/proyectos/reportes/leidos", optionalAuth, identidadObligatoria, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const marcados = equipoAgentes.marcarReportesEntregados(req.identidad, ids);
+  return res.json({ ok: true, marcados });
+});
 
 app.use((req, res) => {
   res.status(404).json({ ok: false, error: "Ruta no encontrada" });

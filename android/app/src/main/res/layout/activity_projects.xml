@@ -91,6 +91,109 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <!-- Vista previa del equipo de 4 agentes de Proyectos (avatares animados) -->
+        <LinearLayout
+            android:id="@+id/projectsTeamStrip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_widget_card"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.12"
+                android:text="EQUIPO DE AGENTES · SOLO HABLÁS CON EL ORQUESTADOR"
+                android:textColor="@color/me2_accent"
+                android:textSize="9.5sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <com.me2.android.projects.AgentAvatarView
+                        android:id="@+id/previewAvatarOrquestador"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Orquestador"
+                        android:textColor="@color/me2_text_primary"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <com.me2.android.projects.AgentAvatarView
+                        android:id="@+id/previewAvatarBackend"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Backend"
+                        android:textColor="@color/me2_text_secondary"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <com.me2.android.projects.AgentAvatarView
+                        android:id="@+id/previewAvatarFrontend"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Frontend"
+                        android:textColor="@color/me2_text_secondary"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <com.me2.android.projects.AgentAvatarView
+                        android:id="@+id/previewAvatarPublicidad"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Publicidad"
+                        android:textColor="@color/me2_text_secondary"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Banner GitHub: visible mientras el usuario no vinculó su cuenta. -->
         <LinearLayout
             android:id="@+id/githubBanner"

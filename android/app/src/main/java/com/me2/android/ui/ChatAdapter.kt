@@ -29,6 +29,7 @@ class ChatAdapter(
     private val items = mutableListOf<ChatMessage>()
     /** Mensajes ya animados (no se re-animan al hacer scroll; solo al tocarlos). */
     private val played = mutableSetOf<String>()
+    private val expandedTraces = mutableSetOf<String>()
 
     private fun keyOf(position: Int, message: ChatMessage) = "$position:${message.text.hashCode()}"
 
@@ -44,7 +45,7 @@ class ChatAdapter(
             parent,
             false
         )
-        return ChatViewHolder(binding, gifLoader)
+        return ChatViewHolder(binding, gifLoader, expandedTraces)
     }
 
     override fun onBindViewHolder(holder: ChatViewHolder, position: Int) {
@@ -52,7 +53,7 @@ class ChatAdapter(
         val key = keyOf(position, message)
         val animate = TypewriterTiming.animateOnBind(message.fromMe2, message.animateTypewriter, key in played)
         if (animate) played.add(key)
-        holder.bind(message, animate)
+        holder.bind(message, key, animate)
     }
 
     override fun onViewRecycled(holder: ChatViewHolder) {
@@ -64,14 +65,15 @@ class ChatAdapter(
 
     class ChatViewHolder(
         private val binding: ItemChatMessageBinding,
-        private val gifLoader: ((String, ImageView) -> Unit)? = null
+        private val gifLoader: ((String, ImageView) -> Unit)? = null,
+        private val expandedTraces: MutableSet<String> = mutableSetOf()
     ) : RecyclerView.ViewHolder(binding.root) {
         private val typewriterHandler = Handler(Looper.getMainLooper())
         private var typewriterRunnable: Runnable? = null
 
         private var running = false
 
-        fun bind(message: ChatMessage, animate: Boolean = false) {
+        fun bind(message: ChatMessage, key: String, animate: Boolean = false) {
             stopTypewriter()
             binding.messageText.autoLinkMask = Linkify.WEB_URLS
             binding.messageText.linksClickable = true
@@ -91,6 +93,41 @@ class ChatAdapter(
             binding.gifView.visibility = if (gif == null) View.GONE else View.VISIBLE
             binding.messageText.visibility = if (gif != null && message.text.isBlank()) View.GONE else View.VISIBLE
             if (gif != null) gifLoader?.invoke(gif, binding.gifView)
+            val traceSteps = if (message.fromMe2) message.trace else emptyList()
+            if (traceSteps.isNotEmpty()) {
+                val expanded = key in expandedTraces
+                val webCount = traceSteps.count { it.tipo == "web" }
+                val ghCount = traceSteps.count { it.tipo == "github" }
+                val extras = buildList {
+                    if (webCount > 0) add("$webCount web")
+                    if (ghCount > 0) add("$ghCount GitHub")
+                }.joinToString(" · ")
+                val suffix = if (extras.isNotEmpty()) " ($extras)" else ""
+                val arrow = if (expanded) "▴" else "▾"
+                binding.traceToggle.text = "Pensó · ${traceSteps.size} pasos$suffix $arrow"
+                binding.traceToggle.visibility = View.VISIBLE
+                binding.traceContainer.visibility = if (expanded) View.VISIBLE else View.GONE
+                if (expanded) {
+                    com.me2.android.projects.TraceViewHelper.populateMiniCards(binding.root.context, binding.traceContainer, traceSteps, compact = false)
+                } else {
+                    binding.traceContainer.removeAllViews()
+                }
+                binding.traceToggle.setOnClickListener {
+                    val nowExpanded = if (key in expandedTraces) { expandedTraces.remove(key); false } else { expandedTraces.add(key); true }
+                    binding.traceToggle.text = "Pensó · ${traceSteps.size} pasos$suffix " + if (nowExpanded) "▴" else "▾"
+                    binding.traceContainer.visibility = if (nowExpanded) View.VISIBLE else View.GONE
+                    if (nowExpanded) {
+                        com.me2.android.projects.TraceViewHelper.populateMiniCards(binding.root.context, binding.traceContainer, traceSteps, compact = false)
+                    } else {
+                        binding.traceContainer.removeAllViews()
+                    }
+                }
+            } else {
+                binding.traceToggle.visibility = View.GONE
+                binding.traceContainer.visibility = View.GONE
+                binding.traceContainer.removeAllViews()
+                binding.traceToggle.setOnClickListener(null)
+            }
 
             val rootParams = binding.messageContainer.layoutParams as FrameLayout.LayoutParams
             val containerParams = binding.messageText.layoutParams as LinearLayout.LayoutParams
