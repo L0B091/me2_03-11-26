@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
 /**
  * Proyectos → PRODUCTORA DE VIDEO (equipo de producción de ME2).
  * Chat privado con ME2, con su propio hilo guardado en el teléfono: no toca el chat principal ni los de proyectos.
- * ME2 explica el servicio, arma un presupuesto orientativo y desde acá se contacta a la productora por mail.
+ * ME2 explica el servicio y ayuda a ordenar el pedido; desde acá se contacta por mail a la productora, donde un humano evalúa y pasa el presupuesto.
  */
 class ProductoraVideoActivity : AppCompatActivity() {
     private lateinit var binding: ActivityProductoraVideoBinding
@@ -104,8 +104,13 @@ class ProductoraVideoActivity : AppCompatActivity() {
                 val res = r.getOrNull()
                 if (res != null && res.respuesta.isNotBlank()) {
                     res.email?.takeIf { it.contains("@") }?.let { emailProductora = it }
-                    store.append(uid, "assistant", ProductoraChatStore.limpiarMenciones(res.respuesta))
-                    render()
+                    val limpia = ProductoraChatStore.limpiarMontos(ProductoraChatStore.limpiarMenciones(res.respuesta))
+                    if (limpia.isBlank()) {
+                        responderLocal(ProductoraChatStore.mensajeOffline(emailProductora))
+                    } else {
+                        store.append(uid, "assistant", limpia)
+                        render()
+                    }
                 } else {
                     responderLocal(ProductoraChatStore.mensajeOffline(emailProductora))
                 }

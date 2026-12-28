@@ -30,7 +30,11 @@ class ProductoraChatStore(context: Context) {
             val deMe2 = o.optString("role") == "assistant"
             var limpio = text
             if (deMe2) {
-                limpio = if (esSaludoViejo(text)) SALUDO_INICIAL else limpiarMenciones(text)
+                limpio = when {
+                    esSaludoViejo(text) -> SALUDO_INICIAL
+                    esOfflineViejo(text) -> mensajeOffline()
+                    else -> limpiarMontos(limpiarMenciones(text))
+                }
             }
             if (limpio != text) cambio = true
             if (limpio.isBlank()) continue
@@ -66,7 +70,8 @@ class ProductoraChatStore(context: Context) {
             "¡Hola! Soy ME2. Contamos con nuestra propia Productora de Video, un servicio aparte hecho a mano por nuestro equipo humano (no por IA): " +
                 "creamos y animamos personajes, armamos assets visuales para apps y juegos, y producimos spots publicitarios. " +
                 "Si querés, podés diseñar primero tu personaje en el chat de ME2 y después traerlo acá para animarlo o transformarlo en un spot. " +
-                "Contame tu idea y te armo un presupuesto orientativo."
+                "Contame tu idea y te ayudo a ordenar el pedido: qué pieza querés, estilo, duración o cantidad y plazo. " +
+                "Después, un humano de nuestro equipo evalúa el pedido y te pasa el presupuesto por mail."
 
         // Armados por partes para no escribir esos nombres completos en el código.
         private val HERRAMIENTA_INTERNA = Regex("\\b" + "com" + "fy(?:\\s?ui)?\\b", RegexOption.IGNORE_CASE)
@@ -83,21 +88,32 @@ class ProductoraChatStore(context: Context) {
 
         /** Saludo viejo (frase cortada y repetida) que quedó guardado en teléfonos que ya abrieron la pantalla. */
         private fun esSaludoViejo(texto: String) =
-            texto.startsWith("¡Hola! Soy ME2. Te cuento que existe la Productora de Video") || texto.contains("Contame la idea y te Yo te explico")
+            texto.startsWith("¡Hola! Soy ME2. Te cuento que existe la Productora de Video") || texto.contains("Contame la idea y te Yo te explico") ||
+                (texto.startsWith("¡Hola! Soy ME2") && (texto.contains("presupuesto orientativo") || texto.contains("$")))
 
         fun mensajeOffline(email: String = EMAIL_PRODUCTORA): String = listOf(
             "Ahora no tengo conexión con el servidor, pero te cuento igual: nuestra Productora de Video es un servicio aparte, hecho a mano por nuestro equipo humano de ME2 (no por IA). Creamos y animamos personajes, armamos assets visuales para apps y juegos y producimos spots publicitarios.",
             "",
-            "Precios de referencia (orientativos, los confirma la productora):",
-            "• Personaje animado para tu proyecto: $220.000",
-            "• Personaje para redes (15–30 s): $190.000",
-            "• Spot animado: $450.000 (45 s) / $550.000 (60 s)",
-            "• Spot publicitario (20–30 s): $480.000",
-            "• Campaña para anuncios: $850.000",
-            "• Cortometraje: desde $750.000",
-            "",
-            "Tu mensaje quedó guardado acá. Cuando vuelva la conexión, escribime y te armo el presupuesto. También podés escribir directo a la productora con el botón CONTACTAR POR MAIL o a " + email
+            "Tu mensaje quedó guardado acá. Tocá el botón CONTACTAR POR MAIL o escribí a " + email + " para que un humano de nuestro equipo evalúe tu proyecto y te mande el presupuesto."
         ).joinToString("\n")
+
+        /** Saludo guardado antes que ofrecía un presupuesto con montos: se reemplaza por el saludo actual. */
+        private fun esOfflineViejo(texto: String) =
+            texto.startsWith("Ahora no tengo conexión con el servidor") &&
+                (texto.contains("Precios de referencia") || texto.contains("$") || texto.contains("presupuesto orientativo") ||
+                    texto.contains("te armo el presupuesto"))
+
+        private val MONTO = Regex("\\$\\s*\\d|\\bUSD\\s*\\d|\\b\\d[\\d.,]*\\s*(?:pesos|dólares|dolares|usd)\\b", RegexOption.IGNORE_CASE)
+
+        /** Saca de respuestas viejas de ME2 cualquier monto o lista de precios: el presupuesto lo evalúa un humano. */
+        fun limpiarMontos(texto: String): String {
+            if (!MONTO.containsMatchIn(texto) && !texto.contains("Precios de referencia", ignoreCase = true)) return texto
+            return texto.lines()
+                .filterNot { MONTO.containsMatchIn(it) || it.contains("Precios de referencia", ignoreCase = true) }
+                .joinToString("\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
 
         /** Cuerpo del mail: resumen del hilo privado para que el usuario no tenga que reescribir nada. */
         fun cuerpoMail(mensajes: List<ProductoraMensaje>): String {

@@ -14,16 +14,32 @@ test("productora: email por defecto de la Productora de Video y configurable por
   if (prev == null) delete process.env.ME2_PRODUCTORA_EMAIL; else process.env.ME2_PRODUCTORA_EMAIL = prev;
 });
 
-test("productora: el prompt trae servicios, precios de referencia, flujo y mail", () => {
+const MONTO = /\$\s*\d|\bUSD\s*\d|\b\d[\d.,]*\s*(?:pesos|dólares|dolares|usd)\b/i;
+
+test("productora: el prompt trae servicios, flujo y mail, sin precios ni montos", () => {
   delete process.env.ME2_PRODUCTORA_EMAIL;
   const b = productora.bloqueConocimiento();
   for (const t of ["equipo humano de ME2", "assets visuales", "spots publicitarios", "manualmente", "APARTE",
-    "$220.000", "$190.000", "$450.000", "$550.000", "$480.000", "$850.000", "$750.000", "$600.000",
-    "orientativo", "brief", "slobodianiuk.e.d@gmail.com", "tipo de pieza"]) {
+    "brief", "slobodianiuk.e.d@gmail.com", "tipo de pieza", "CONTACTAR POR MAIL", "NUNCA", "humano"]) {
     assert.ok(b.includes(t), "falta: " + t);
   }
+  assert.match(b, /NUNCA inventes, cotices ni menciones precios/);
+  assert.match(b, /un humano real de nuestro equipo lo evalúe y le pase el presupuesto/);
   assert.match(productora.mensajeOffline(), /slobodianiuk\.e\.d@gmail\.com/);
   assert.match(productora.SALUDO_INICIAL, /Productora de Video/);
+});
+
+test("productora: ni el saludo, ni el texto offline, ni el prompt tienen montos; el presupuesto lo evalúa un humano", () => {
+  for (const t of [productora.bloqueConocimiento(), productora.SALUDO_INICIAL, productora.mensajeOffline()]) {
+    assert.doesNotMatch(t, MONTO);
+    assert.doesNotMatch(t, /Precios de referencia|presupuesto orientativo/i);
+  }
+  assert.match(productora.SALUDO_INICIAL, /un humano de nuestro equipo evalúa el pedido y te pasa el presupuesto por mail/);
+  assert.match(productora.mensajeOffline(), /quedó guardado acá/);
+  assert.match(productora.mensajeOffline(), /CONTACTAR POR MAIL/);
+  assert.match(productora.mensajeOffline(), /un humano de nuestro equipo evalúe tu proyecto y te mande el presupuesto/);
+  assert.equal(productora.PRECIOS_REFERENCIA, undefined);
+  assert.equal(productora.limpiarMontos("Dale.\n• Spot: $480.000\nTe espero."), "Dale.\nTe espero.");
 });
 
 test("productora: ni el prompt, ni el saludo, ni el texto offline nombran otras marcas ni herramientas internas", () => {
@@ -32,7 +48,7 @@ test("productora: ni el prompt, ni el saludo, ni el texto offline nombran otras 
     assert.doesNotMatch(t, prohibido);
   }
   assert.doesNotMatch(productora.SALUDO_INICIAL, /Contame la idea y te Yo/);
-  assert.equal((productora.SALUDO_INICIAL.match(/presupuesto orientativo/g) || []).length, 1);
+  assert.equal((productora.SALUDO_INICIAL.match(/presupuesto orientativo/g) || []).length, 0);
   const sucio = "Animamos personajes con " + "Com" + "fyUI para la productora de " + "KYO" + "SHI Producciones.";
   assert.doesNotMatch(productora.limpiarMenciones(sucio), prohibido);
 });
@@ -53,14 +69,16 @@ test("productora: valida cuerpo, recorta historial y arma mensajes con system pr
 test("productora: responde con el LLM y cae al texto offline si el LLM no está", async () => {
   let recibido = null;
   const ok = await productora.responder("un spot", [{ role: "assistant", content: "hola" }], {
-    chatImpl: async (msgs) => { recibido = msgs; return { used: true, respuesta: "Presupuesto orientativo: $480.000" }; }
+    chatImpl: async (msgs) => { recibido = msgs; return { used: true, respuesta: "Te ayudo a ordenar el brief.\nSpot publicitario: $480.000" }; }
   });
   assert.equal(ok.offline, false);
-  assert.match(ok.respuesta, /480\.000/);
+  assert.equal(ok.respuesta, "Te ayudo a ordenar el brief.");
+  assert.doesNotMatch(ok.respuesta, MONTO);
   assert.equal(recibido.length, 3);
   const off = await productora.responder("hola", [], { chatImpl: async () => ({ used: false, respuesta: null }) });
   assert.equal(off.offline, true);
   assert.match(off.respuesta, /CONTACTAR POR MAIL/);
+  assert.doesNotMatch(off.respuesta, MONTO);
   const err = await productora.responder("hola", [], { chatImpl: async () => { throw new Error("boom"); } });
   assert.equal(err.offline, true);
 });

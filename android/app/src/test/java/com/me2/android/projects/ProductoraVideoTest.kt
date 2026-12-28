@@ -55,7 +55,17 @@ class ProductoraVideoTest {
         assertFalse(prohibido.containsMatchIn(ProductoraChatStore.mensajeOffline()))
         assertFalse(prohibido.containsMatchIn(body))
         assertFalse(ProductoraChatStore.SALUDO_INICIAL.contains("Contame la idea y te Yo"))
-        assertEquals(1, Regex("presupuesto orientativo").findAll(ProductoraChatStore.SALUDO_INICIAL).count())
+        assertEquals(0, Regex("presupuesto orientativo").findAll(ProductoraChatStore.SALUDO_INICIAL).count())
+        val montos = Regex("""${'$'}\s*\d|\bUSD\s*\d|\b\d[\d.,]*\s*(?:pesos|dólares|dolares|usd)\b""", RegexOption.IGNORE_CASE)
+        assertFalse(montos.containsMatchIn(ProductoraChatStore.SALUDO_INICIAL))
+        assertFalse(montos.containsMatchIn(ProductoraChatStore.mensajeOffline()))
+        assertFalse(ProductoraChatStore.SALUDO_INICIAL.contains("$"))
+        assertFalse(ProductoraChatStore.mensajeOffline().contains("$"))
+        assertFalse(ProductoraChatStore.mensajeOffline().contains("Precios de referencia"))
+        assertTrue(ProductoraChatStore.SALUDO_INICIAL.contains("un humano de nuestro equipo evalúa el pedido y te pasa el presupuesto por mail"))
+        assertTrue(ProductoraChatStore.mensajeOffline().contains("quedó guardado acá"))
+        assertTrue(ProductoraChatStore.mensajeOffline().contains("CONTACTAR POR MAIL"))
+        assertTrue(ProductoraChatStore.mensajeOffline().contains("un humano de nuestro equipo evalúe tu proyecto y te mande el presupuesto"))
         val layout = java.io.File("src/main/res/layout/activity_productora_video.xml").takeIf { it.exists() }
             ?: java.io.File("app/src/main/res/layout/activity_productora_video.xml")
         val xml = layout.readText()
@@ -80,6 +90,28 @@ class ProductoraVideoTest {
         assertEquals(ProductoraChatStore.SALUDO_INICIAL, hilo[0].text)
         assertEquals("Podemos animar personajes.", hilo[1].text)
         store.clear("viejo")
+    }
+
+    @Test
+    fun storedGreetingAndOfflineWithPrices_areRefreshedWithoutAmounts() {
+        val store = ProductoraChatStore(ctx)
+        store.clear("montos")
+        store.append("montos", "assistant", ProductoraChatStore.SALUDO_INICIAL.substringBefore("Contame tu idea") +
+            "Contame tu idea y te armo un presupuesto orientativo.")
+        store.append("montos", "assistant", listOf(
+            "Ahora no tengo conexión con el servidor, pero te cuento igual: nuestra Productora de Video.",
+            "Precios de referencia (orientativos, los confirma la productora):",
+            "• Spot publicitario (20–30 s): " + '$' + "480.000"
+        ).joinToString("\n"))
+        store.append("montos", "assistant", "Dale.\nSpot animado: " + '$' + "450.000\nSeguimos.")
+        store.append("montos", "user", "Mi presupuesto es " + '$' + "100.000")
+        val hilo = ProductoraChatStore(ctx).list("montos")
+        assertEquals(ProductoraChatStore.SALUDO_INICIAL, hilo[0].text)
+        assertEquals(ProductoraChatStore.mensajeOffline(), hilo[1].text)
+        assertEquals("Dale.\nSeguimos.", hilo[2].text)
+        assertEquals("Mi presupuesto es " + '$' + "100.000", hilo[3].text)
+        for (m in hilo.filter { it.fromMe2 }) assertFalse(m.text, m.text.contains('$'))
+        store.clear("montos")
     }
 
     @Test
