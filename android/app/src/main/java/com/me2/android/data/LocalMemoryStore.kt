@@ -489,6 +489,21 @@ class LocalMemoryStore(context: Context) {
         save(memory.copy(conversation = conv))
     }
 
+    /**
+     * Reacción del usuario sobre un mensaje de ME2, identificado por su timestamp persistido.
+     * [emoji] null la quita. Devuelve la reacción guardada.
+     */
+    fun setReactionOnMessage(userId: String, timestamp: Long, emoji: String?): String? {
+        if (timestamp <= 0L) return emoji
+        val memory = load(userId)
+        val idx = memory.conversation.indexOfLast { it.timestamp == timestamp && it.role != "user" }
+        if (idx < 0) return emoji
+        val conv = memory.conversation.toMutableList()
+        conv[idx] = conv[idx].copy(reaction = emoji?.takeIf { it.isNotBlank() })
+        save(memory.copy(conversation = conv))
+        return conv[idx].reaction
+    }
+
     /** Timestamp del último mensaje guardado (para vincular la burbuja en pantalla con lo persistido). */
     fun lastConversationTimestamp(userId: String): Long = load(userId).conversation.lastOrNull()?.timestamp ?: 0L
 

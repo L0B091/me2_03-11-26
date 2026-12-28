@@ -103,4 +103,14 @@ export function consultarEstado(userId, requestId, ahora = Date.now()) {
 export function _tamano() { return turnos.size; }
 export function _reset() { turnos.clear(); ultimoPorUsuario.clear(); }
 
-export default { _reset, _tamano, TTL_MS, ETAPAS, normalizarRequestId, iniciarTurno, correrConTurno, marcarEtapa, terminarTurno, consultarEstado, limpiarVencidos };
+
+/** Allowlist de reaccionUsuario (reacción de ME2 sobre la burbuja del usuario). */
+export const REACCIONES_USUARIO = Object.freeze(["❤️", "👍", "😂", "😮", "🔥", "😢"]);
+export function reaccionUsuarioPermitida(emoji) {
+  const t = String(emoji ?? "").trim();
+  if (!t) return null;
+  const sinVs = t.replace(/\uFE0F/g, "");
+  return REACCIONES_USUARIO.find(e => e === t || e.replace(/\uFE0F/g, "") === sinVs) || null;
+}
+
+export default { reaccionUsuarioPermitida, REACCIONES_USUARIO, _reset, _tamano, TTL_MS, ETAPAS, normalizarRequestId, iniciarTurno, correrConTurno, marcarEtapa, terminarTurno, consultarEstado, limpiarVencidos };

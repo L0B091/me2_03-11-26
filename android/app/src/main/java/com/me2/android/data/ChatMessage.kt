@@ -6,7 +6,7 @@ data class ChatMessage(
     val text: String,
     val fromMe2: Boolean,
     val animateTypewriter: Boolean = false,
-    /** Reacción emoji del avatar (solo burbujas del usuario). */
+    /** Reacción emoji: del avatar sobre una burbuja del usuario, o del usuario sobre una burbuja de ME2. */
     val reaction: String? = null,
     /** GIF inline: solo burbujas del avatar (generales y modo adulto con gating). */
     val gifUrl: String? = null,

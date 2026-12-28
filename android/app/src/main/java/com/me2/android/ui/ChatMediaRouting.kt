@@ -30,5 +30,6 @@ object ChatMediaRouting {
         return clean
     }
 
-    fun reactionFor(fromMe2: Boolean, emoji: String?): String? = if (fromMe2) null else emoji?.takeIf { it.isNotBlank() }
+    /** Pill de reacción en burbujas del usuario (de ME2) y de ME2 (del usuario). */
+    fun reactionFor(fromMe2: Boolean, emoji: String?): String? = emoji?.takeIf { it.isNotBlank() }
 }

@@ -697,6 +697,8 @@ app.post("/chat", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync
     videoUrl: resultado?.videoUrl || null,
     gifCategoria: resultado?.gifCategoria || null,
     reaccion: resultado?.reaccion || null,
+    // Reacción de ME2 sobre el mensaje del usuario (solo ❤️ 👍 😂 😮 🔥 😢); null la mayoría de las veces.
+    reaccionUsuario: estadoTurno.reaccionUsuarioPermitida(resultado?.reaccion?.emoji),
     expresion: resultado?.expresion || null,
     premium: resultado?.premium || null,
     adultMode: resultado?.adultMode || null,

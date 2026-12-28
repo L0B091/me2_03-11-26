@@ -23,6 +23,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -1075,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
             val message = ChatMessage(
                 text = text,
                 fromMe2 = isMe2,
-                reaction = if (isMe2) null else entry.reaction,
+                reaction = entry.reaction,
                 gifUrl = if (isMe2) entry.gifUrl else null,
                 imagePath = entry.imagePath,
                 timestamp = entry.timestamp,
@@ -1119,7 +1121,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMessageActions(message: ChatMessage) {
         val options = arrayOf("Comentar / Responder", "Copiar", "Borrar")
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> startReplyQuote(message)
@@ -1127,7 +1129,55 @@ class MainActivity : AppCompatActivity() {
                     2 -> confirmDeleteMessage(message)
                 }
             }
-            .show()
+        // Mensajes de ME2: fila de reacciones rápidas arriba de las acciones.
+        if (!message.fromMe2) {
+            builder.show()
+            return
+        }
+        val dialog = builder.create()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(8), dp(12), dp(8), dp(4))
+        }
+        val actual = com.me2.android.ui.MessageReactions.validar(message.reaction)
+        for (emoji in com.me2.android.ui.MessageReactions.RAPIDAS) {
+            row.addView(TextView(this).apply {
+                text = emoji
+                textSize = 22f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                if (emoji == actual) {
+                    setBackgroundResource(R.drawable.bg_reaction_pill)
+                    alpha = 1f
+                } else alpha = 0.9f
+                contentDescription = "Reaccionar " + emoji
+                setOnClickListener {
+                    dialog.dismiss()
+                    toggleMe2Reaction(message, emoji)
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        dialog.setCustomTitle(row)
+        dialog.show()
+    }
+
+    /** Reacción del usuario sobre una burbuja de ME2: misma la quita, otra la reemplaza. Se persiste. */
+    private fun toggleMe2Reaction(message: ChatMessage, emoji: String) {
+        val nueva = com.me2.android.ui.MessageReactions.alternar(message.reaction, emoji)
+        fun apply(list: MutableList<ChatMessage>) {
+            val idx = list.indexOfFirst { it === message }.takeIf { it >= 0 }
+                ?: list.indexOfLast { it.fromMe2 && message.timestamp > 0L && it.timestamp == message.timestamp }
+            if (idx >= 0) list[idx] = list[idx].copy(reaction = nueva, popReaction = nueva != null)
+        }
+        apply(fullConversation)
+        apply(visibleConversation)
+        if (message.timestamp > 0L && ::localMemoryStore.isInitialized && ::currentSession.isInitialized) {
+            runCatching { localMemoryStore.setReactionOnMessage(currentSession.id, message.timestamp, nueva) }
+        }
+        renderConversation()
     }
 
     private fun startReplyQuote(message: ChatMessage) {

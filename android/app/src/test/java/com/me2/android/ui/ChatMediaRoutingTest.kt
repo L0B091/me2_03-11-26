@@ -22,9 +22,9 @@ class ChatMediaRoutingTest {
         assertNull("galería local por categoría", ChatMediaRouting.avatarRemoteClipUrl(Clip("clip", "galeria", "alegre", null), true))
     }
 
-    @Test fun reactionsOnlyOnUserBubbles() {
+    @Test fun reactionsOnUserAndMe2Bubbles() {
         assertEquals("🎉", ChatMediaRouting.reactionFor(fromMe2 = false, emoji = "🎉"))
-        assertNull(ChatMediaRouting.reactionFor(fromMe2 = true, emoji = "🎉"))
+        assertEquals("🎉", ChatMediaRouting.reactionFor(fromMe2 = true, emoji = "🎉"))
         assertNull(ChatMediaRouting.reactionFor(fromMe2 = false, emoji = " "))
     }
 }

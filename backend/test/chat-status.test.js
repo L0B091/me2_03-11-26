@@ -118,3 +118,23 @@ test("POST /chat con requestId inválido o en el body sigue funcionando igual", 
     assert.equal(s.active, false);
   });
 });
+
+test("reaccionUsuario: solo emojis de la allowlist, null si no corresponde", () => {
+  assert.deepEqual([...estadoTurno.REACCIONES_USUARIO], ["❤️", "👍", "😂", "😮", "🔥", "😢"]);
+  assert.equal(estadoTurno.reaccionUsuarioPermitida("😂"), "😂");
+  assert.equal(estadoTurno.reaccionUsuarioPermitida("❤"), "❤️");
+  assert.equal(estadoTurno.reaccionUsuarioPermitida("🙏"), null);
+  assert.equal(estadoTurno.reaccionUsuarioPermitida(null), null);
+  assert.equal(estadoTurno.reaccionUsuarioPermitida(""), null);
+});
+
+test("/chat incluye reaccionUsuario (null o emoji permitido)", async () => {
+  await conServidor(async base => {
+    const r = await fetch(base + "/chat", { method: "POST", headers: { "X-ME2-Device-Id": "5151aaaa5151aaaa5151aaaa", "Content-Type": "application/json" }, body: JSON.stringify({ mensaje: "gracias, sos genial!" }) });
+    if (r.status === 200) {
+      const j = await r.json();
+      assert.ok("reaccionUsuario" in j);
+      assert.ok(j.reaccionUsuario === null || estadoTurno.REACCIONES_USUARIO.includes(j.reaccionUsuario));
+    } else assert.equal(r.status, 503);
+  });
+});

@@ -453,7 +453,9 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
             media = json.optJSONObject("media")?.let {
                 com.me2.android.ui.ChatMediaRouting.Media(tipo = it.optString("tipo"), url = absoluteUrl(it.optString("url")))
             },
-            reaction = json.optJSONObject("reaccion")?.optString("emoji")?.ifBlank { null },
+            // reaccionUsuario (string, allowlist ❤️ 👍 😂 😮 🔥 😢) tiene prioridad; si no viene, la reacción clásica.
+            reaction = com.me2.android.ui.MessageReactions.validar(json.optString("reaccionUsuario", "").takeIf { it.isNotBlank() && it != "null" })
+                ?: json.optJSONObject("reaccion")?.optString("emoji")?.ifBlank { null },
             audiovisual = parseAudiovisual(json.optJSONObject("audiovisual")),
             escribiendo = json.optJSONObject("conversacion")?.optString("escribiendo")?.ifBlank { null }?.takeIf { it.startsWith("ESCRIBIENDO") },
             esperando = json.optJSONObject("conversacion")?.optString("esperando")?.ifBlank { null }?.takeIf { it.startsWith("ESPERANDO") },
