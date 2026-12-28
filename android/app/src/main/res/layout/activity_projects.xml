@@ -35,19 +35,6 @@
             android:textSize="14sp" />
 
         <TextView
-            android:id="@+id/projectsBackupButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_widget_card"
-            android:letterSpacing="0.10"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
-            android:text="BACKUP"
-            android:textColor="@color/me2_accent"
-            android:textSize="10sp" />
-
-        <TextView
             android:id="@+id/projectsConnectorsButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -78,7 +65,10 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_marginTop="6dp"
-        android:text="… Conexión   … Internet"
+        android:lineSpacingExtra="3dp"
+        android:maxLines="2"
+        android:singleLine="false"
+        android:text="Conexión: verificando…\nInternet: verificando…"
         android:textColor="@color/me2_text_secondary"
         android:textSize="11sp" />
 

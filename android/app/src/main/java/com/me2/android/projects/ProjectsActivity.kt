@@ -35,26 +35,6 @@ class ProjectsActivity : AppCompatActivity() {
     private var session: UserSession? = null
     private var repos: List<GitHubAccount.Repo> = emptyList()
     @Volatile private var polling = false
-    private var pendingBackupPassphrase: String? = null
-
-    private val backupExportLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
-            val uid = session?.id
-            val pass = pendingBackupPassphrase
-            pendingBackupPassphrase = null
-            if (uri == null || uid.isNullOrBlank() || pass.isNullOrBlank()) return@registerForActivityResult
-            com.me2.android.data.Me2BackupDialogHelper.writeExportToUri(this, uid, uri, pass)
-        }
-
-    private val backupImportLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            val uid = session?.id
-            if (uri == null || uid.isNullOrBlank()) return@registerForActivityResult
-            com.me2.android.data.Me2BackupDialogHelper.promptImportPassphraseAndRestore(this, uid, uri) {
-                renderList()
-            }
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityProjectsBinding.inflate(layoutInflater)
@@ -63,18 +43,6 @@ class ProjectsActivity : AppCompatActivity() {
         binding.projectsBack.setOnClickListener { finish() }
         binding.newProjectButton.setOnClickListener { iniciarWizardNuevoProyecto() }
         binding.projectsConnectorsButton.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
-        binding.projectsBackupButton.setOnClickListener {
-            com.me2.android.data.Me2BackupDialogHelper.showMainMenu(
-                activity = this,
-                onRequestExport = { pass ->
-                    pendingBackupPassphrase = pass
-                    backupExportLauncher.launch(com.me2.android.data.Me2BackupManager.suggestedFileName())
-                },
-                onRequestImport = {
-                    backupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
-                }
-            )
-        }
         binding.githubButton.setOnClickListener { onGithubButton() }
         binding.githubManualButton.setOnClickListener { dialogGithubManual() }
         binding.githubDisconnectButton.setOnClickListener { GitHubAccount.desconectar(this); repos = emptyList(); renderGithub() }
@@ -238,17 +206,36 @@ class ProjectsActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** «✓/✗ Conexión» (backend de la PC, /health) y «✓/✗ Internet» (el teléfono llega a internet). */
+    /** «Conexión: conectado/desconectado» (backend de la PC, /health) y «Internet: …» (el teléfono llega a internet), en dos líneas. */
     private fun refrescarEstado() {
-        binding.projectsStatus.text = "… Conexión   … Internet"
+        binding.projectsStatus.text = textoEstado(null, null)
         thread(name = "me2-projects-status") {
             val conexion = alcanzaBackend()
             val internet = alcanzaInternet()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                binding.projectsStatus.text = (if (conexion) "✓" else "✗") + " Conexión   " + (if (internet) "✓" else "✗") + " Internet"
+                binding.projectsStatus.text = textoEstado(conexion, internet)
             }
         }
+    }
+
+    /** Dos líneas: «Conexión: …» y «Internet: …». null = verificando. Etiquetas en el color normal; estado en azul o coral. */
+    private fun textoEstado(conexion: Boolean?, internet: Boolean?): CharSequence {
+        val sb = android.text.SpannableStringBuilder()
+        fun linea(etiqueta: String, ok: Boolean?) {
+            sb.append(etiqueta)
+            val palabra = when (ok) { null -> "verificando…"; true -> "conectado"; false -> "desconectado" }
+            val start = sb.length
+            sb.append(palabra)
+            if (ok != null) {
+                val color = android.graphics.Color.parseColor(if (ok) "#38BDF8" else "#FF6C74")
+                sb.setSpan(android.text.style.ForegroundColorSpan(color), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        linea("Conexión: ", conexion)
+        sb.append("\n")
+        linea("Internet: ", internet)
+        return sb
     }
 
     private fun alcanza(url: String): Boolean = runCatching {
