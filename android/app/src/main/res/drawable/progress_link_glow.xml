@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Barra fina cyan con halo: pista tenue + progreso recortado. -->
+<!-- Barra fina con halo: pista tenue + progreso cyan que vira suavemente a coral en el extremo. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape><corners android:radius="3dp" /><solid android:color="@color/me2_divider" /></shape>
@@ -7,9 +7,15 @@
     <item android:id="@android:id/progress">
         <clip>
             <layer-list>
-                <item><shape><corners android:radius="3dp" /><solid android:color="#332AE6D4" /></shape></item>
+                <item><shape>
+                    <corners android:radius="3dp" />
+                    <gradient android:type="linear" android:angle="0" android:startColor="#332AE6D4" android:centerColor="#332AE6D4" android:endColor="#40FF6C74" />
+                </shape></item>
                 <item android:top="1.5dp" android:bottom="1.5dp">
-                    <shape><corners android:radius="2dp" /><solid android:color="@color/me2_accent" /></shape></item>
+                    <shape>
+                        <corners android:radius="2dp" />
+                        <gradient android:type="linear" android:angle="0" android:startColor="#2AE6D4" android:centerColor="#2AE6D4" android:endColor="#FF8A90" />
+                    </shape></item>
             </layer-list>
         </clip>
     </item>

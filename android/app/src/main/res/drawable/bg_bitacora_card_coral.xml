@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tarjeta de la bitácora con borde de acento sutil (baja opacidad) sobre fondo oscuro. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="14dp" />
+    <solid android:color="#0D0E1A1B" />
+    <stroke android:width="1dp" android:color="#66FF6C74" />
+</shape>

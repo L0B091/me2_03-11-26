@@ -714,12 +714,12 @@ class MainActivity : AppCompatActivity() {
 
 
     /**
-     * Interruptor AVATAR EN VIDEO. Apagado: pausa el reproductor y oculta solo la superficie interna.
-     * El contenedor redondeado sigue visible, con el mismo tamaño y la misma posición.
+     * Interruptor AVATAR EN VIDEO. Apagado: pausa el reproductor y oculta el contenedor (GONE),
+     * así el chat ocupa todo el alto de la pantalla. Encendido: lo vuelve a mostrar y reanuda el video.
      */
     private fun aplicarAvatarVideoEnabled(enabled: Boolean) {
         if (!::binding.isInitialized) return
-        binding.videoContainer.visibility = View.VISIBLE
+        binding.videoContainer.visibility = if (enabled) View.VISIBLE else View.GONE
         if (!enabled) {
             runCatching { player?.playWhenReady = false }
             runCatching { player?.pause() }
@@ -840,8 +840,8 @@ class MainActivity : AppCompatActivity() {
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
     private fun setupVideo() {
         if (!ENABLE_VIDEO_PLAYER || !sessionStorage.isAvatarVideoEnabled()) {
-            // Video apagado: solo se oculta la superficie interna. El contenedor redondeado queda igual, mismo tamaño y lugar.
-            binding.videoContainer.visibility = View.VISIBLE
+            // Video apagado: se oculta el contenedor entero (GONE) para que el chat use todo el alto.
+            binding.videoContainer.visibility = View.GONE
             binding.playerView.visibility = View.INVISIBLE
             binding.crossfadeOverlay.visibility = View.GONE
             player = null

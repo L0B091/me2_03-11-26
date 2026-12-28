@@ -83,7 +83,7 @@
     <string name="home_widget_hint">Círculo con ME2, hora y temperatura. Si no aparece solo, mantené presionada la pantalla de inicio → Widgets → Widgets de Android → ME2.</string>
     <string name="avatar_video_section">AVATAR EN VIDEO</string>
     <string name="avatar_video_switch_label">REPRODUCIR VIDEO</string>
-    <string name="avatar_video_hint">Apagado, el recuadro del avatar sigue en su lugar.</string>
+    <string name="avatar_video_hint">Apagado, no se ve el avatar.</string>
     <string name="adult_mode_premium_copy">Premium incluye memoria de código, fiscal, respaldo en la nube y Modo Adulto (chat + avatar, con palabra clave e intensidad gradual).</string>
     <string name="adult_mode_active_copy">Premium activo. Modo Adulto disponible: pedí la extensión en chat íntimo; tu palabra clave es el candado. Sin biblioteca Blender completa — teasers locales honestos por intensidad.</string>
     <string name="home_widget_pin_title">AGREGAR WIDGET ME2</string>

@@ -497,65 +497,14 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- WIDGET HOME: solo switch + leyenda (sin preview). -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:background="@drawable/bg_widget_card"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.16"
-                android:text="@string/home_widget_section"
-                android:textAllCaps="true"
-                android:textColor="@color/me2_accent"
-                android:textSize="10sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:letterSpacing="0.1"
-                    android:text="@string/home_widget_switch_label"
-                    android:textAllCaps="true"
-                    android:textColor="@color/me2_text_secondary"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/homeWidgetSwitch"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:letterSpacing="0.04"
-                android:text="@string/home_widget_hint"
-                android:textColor="@color/me2_text_muted"
-                android:textSize="10sp" />
-        </LinearLayout>
-
-        <!-- AVATAR EN VIDEO: apaga solo el video; el contenedor redondeado no se oculta ni cambia de tamaño. -->
+        <!-- AVATAR EN VIDEO: apagado, el contenedor de video se oculta (GONE) y el chat ocupa todo el alto. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:background="@drawable/bg_widget_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="9dp" android:paddingBottom="9dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -569,7 +518,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -592,7 +541,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="3dp"
                 android:letterSpacing="0.04"
                 android:text="@string/avatar_video_hint"
                 android:textColor="@color/me2_text_muted"
@@ -600,12 +549,63 @@
         </LinearLayout>
 
 
+        <!-- WIDGET HOME: solo switch + leyenda (sin preview). -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_widget_card"
+            android:orientation="vertical"
+            android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="9dp" android:paddingBottom="9dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:text="@string/home_widget_section"
+                android:textAllCaps="true"
+                android:textColor="@color/me2_accent"
+                android:textSize="10sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:letterSpacing="0.1"
+                    android:text="@string/home_widget_switch_label"
+                    android:textAllCaps="true"
+                    android:textColor="@color/me2_text_secondary"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/homeWidgetSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:letterSpacing="0.04"
+                android:text="@string/home_widget_hint"
+                android:textColor="@color/me2_text_muted"
+                android:textSize="10sp" />
+        </LinearLayout>
+
         <!-- PROYECTOS: abre la sección Proyectos (lista + nuevo proyecto + GitHub del usuario). -->
         <TextView
             android:id="@+id/projectsButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_widget_card"
             android:letterSpacing="0.16"
             android:padding="14dp"
@@ -619,11 +619,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_widget_card"
+            android:background="@drawable/bg_bitacora_card_coral"
             android:letterSpacing="0.14"
             android:padding="14dp"
             android:text="PRODUCTORA DE VIDEO  ›"
-            android:textColor="@color/me2_accent"
+            android:textColor="#F2FF9AA0"
             android:textSize="11sp" />
 
         <!-- DESCARGAS: APKs descargados y APKs disponibles en GitHub. -->
@@ -632,11 +632,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_widget_card"
+            android:background="@drawable/bg_bitacora_card_violet"
             android:letterSpacing="0.14"
             android:padding="14dp"
             android:text="DESCARGAS  ›"
-            android:textColor="@color/me2_accent"
+            android:textColor="#F2BDB6FF"
             android:textSize="11sp" />
 
         <!-- GALERÍA DE IMÁGENES: fotos creadas por ME2 en el chat principal. -->
