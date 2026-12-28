@@ -684,7 +684,6 @@ class MainActivity : AppCompatActivity() {
         binding.chipExplainError.setOnClickListener { sendWithQuickChip("Explicame este error") }
         binding.chipToCode.setOnClickListener { sendWithQuickChip("Convertilo en código") }
         binding.chipDescribe.setOnClickListener { sendWithQuickChip("Describilo") }
-        binding.toProjectButton.setOnClickListener { openPassToProjectDialog() }
         // Tecla "enviar" del teclado: mismo flujo que el botón (envía y oculta el teclado).
         binding.messageInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -728,19 +727,6 @@ class MainActivity : AppCompatActivity() {
         binding.generatedGalleryButton.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             galleryLauncher.launch(android.content.Intent(this, com.me2.android.ui.GeneratedGalleryActivity::class.java))
-        }
-        binding.backupButton.setOnClickListener {
-            binding.drawerLayout.closeDrawer(GravityCompat.START)
-            com.me2.android.data.Me2BackupDialogHelper.showMainMenu(
-                activity = this,
-                onRequestExport = { pass ->
-                    pendingBackupPassphrase = pass
-                    backupExportLauncher.launch(com.me2.android.data.Me2BackupManager.suggestedFileName())
-                },
-                onRequestImport = {
-                    backupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
-                }
-            )
         }
         binding.profilePhotoFrame.setOnClickListener { profilePhotoPicker.launch("image/*") }
         binding.editProfileButton.setOnClickListener { profilePhotoPicker.launch("image/*") }
