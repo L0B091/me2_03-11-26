@@ -21,7 +21,8 @@ object WidgetGifAssets {
     const val DIR = "widget_gifs"
     private const val PREFS = "me2_widget_frames"
     private const val KEY_LAST = "last_widget_gif"
-    const val MAX_FRAMES = 6
+    private const val KEY_CURRENT = "current_widget_gif"
+    const val MAX_FRAMES = 12
     private val IMAGE_EXT = setOf("png", "webp", "jpg", "jpeg")
 
     data class Animation(val id: String, val paths: List<String>, val gif: Boolean)
@@ -32,17 +33,26 @@ object WidgetGifAssets {
     fun listAnimations(context: Context): List<Animation> {
         val am = context.assets
         val entries = runCatching { am.list(DIR)?.toList() }.getOrNull().orEmpty().sorted()
+        // Algunos entornos listan "carpeta/archivo"; se agrupa por el primer segmento para tratarlo como carpeta.
+        val tops = entries.map { it.substringBefore('/') }.distinct()
+        val folderFrames = LinkedHashMap<String, MutableList<String>>()
+        for (t in tops) {
+            val children = runCatching { am.list("$DIR/$t")?.toList() }.getOrNull().orEmpty()
+            val nested = entries.filter { it.startsWith("$t/") }.map { it.substringAfter('/') }
+            val frames = (children + nested).distinct().filter { ext(it) in IMAGE_EXT }.sorted().map { "$DIR/$t/$it" }
+            if (frames.isNotEmpty() && (children.isNotEmpty() || nested.isNotEmpty())) folderFrames[t] = frames.toMutableList()
+        }
         val out = mutableListOf<Animation>()
-        for (e in entries) {
-            val path = "$DIR/$e"
-            val children = runCatching { am.list(path)?.toList() }.getOrNull().orEmpty()
-            if (children.isNotEmpty()) {
-                val frames = children.filter { ext(it) in IMAGE_EXT }.sorted().map { "$path/$it" }
-                if (frames.isNotEmpty()) out += Animation(e, frames, gif = false)
-            } else if (ext(e) == "gif") {
-                out += Animation(e, listOf(path), gif = true)
-            } else if (ext(e) in IMAGE_EXT) {
-                out += Animation(e, listOf(path), gif = false)
+        for (t in tops) {
+            val frames = folderFrames[t]
+            if (frames != null) {
+                out += Animation(t, frames, gif = false)
+            } else if (ext(t) == "gif") {
+                // Si existe la carpeta con los cuadros PNG del mismo clip (musica_01/ para musica_01.gif), se usa esa.
+                if (t.substringBeforeLast('.') in folderFrames) continue
+                out += Animation(t, listOf("$DIR/$t"), gif = true)
+            } else if (ext(t) in IMAGE_EXT) {
+                out += Animation(t, listOf("$DIR/$t"), gif = false)
             }
         }
         return out
@@ -66,16 +76,16 @@ object WidgetGifAssets {
         return (0 until max).map { it * total / max }
     }
 
-    /** Cuadros recortados en círculo y escalados a [sizePx]. Vacío si no se pudo decodificar nada. */
+    /** Cuadros fuente del GIF/animación (sin componer). Vacío si no se pudo decodificar nada. */
     fun decodeFrames(context: Context, anim: Animation, sizePx: Int): List<Bitmap> {
-        val size = sizePx.coerceIn(64, 256)
+        val size = sizePx.coerceIn(64, 320)
         val raw: List<Bitmap> = runCatching {
             if (anim.gif) decodeGif(context, anim.paths.first())
             else sampleIndices(anim.paths.size).mapNotNull { i ->
                 context.assets.open(anim.paths[i]).use { BitmapFactory.decodeStream(it) }
             }
         }.getOrDefault(emptyList())
-        return raw.map { WidgetClipFrames.circleCrop(it, size) }
+        return raw.map { scaleDown(it, size) }
     }
 
     /** Cuadros de un GIF repartidos a lo largo de su duración (Movie funciona desde API 24). */
@@ -95,10 +105,52 @@ object WidgetGifAssets {
         return listOfNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
     }
 
-    /** Cuadros para mostrar: GIF al azar de assets/widget_gifs, o el cuadro por defecto si no hay o falla. */
+    private fun scaleDown(b: Bitmap, size: Int): Bitmap =
+        if (b.width <= size && b.height <= size) b else {
+            val k = size.toFloat() / maxOf(b.width, b.height)
+            Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
+        }
+
+    /** Animación que se está mostrando (la guardada), o una al azar la primera vez. */
+    fun current(context: Context, animations: List<Animation>): Animation? {
+        if (animations.isEmpty()) return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val id = prefs.getString(KEY_CURRENT, null) ?: prefs.getString(KEY_LAST, null)
+        animations.firstOrNull { it.id == id }?.let { return it }
+        val chosen = animations.random()
+        prefs.edit().putString(KEY_CURRENT, chosen.id).putString(KEY_LAST, chosen.id).apply()
+        return chosen
+    }
+
+    /** Pasa a la siguiente animación (en orden, sin repetir la actual si hay 2 o más) y la guarda. */
+    fun advance(context: Context, animations: List<Animation>): Animation? {
+        if (animations.isEmpty()) return null
+        val cur = current(context, animations) ?: return null
+        if (animations.size == 1) return cur
+        val idx = animations.indexOfFirst { it.id == cur.id }
+        val next = animations[(idx + 1) % animations.size]
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CURRENT, next.id).putString(KEY_LAST, next.id).apply()
+        return next
+    }
+
+    /**
+     * Cuadros cuadrados listos para el ViewFlipper: animación actual (o la siguiente si [advance]),
+     * con aura + anillo + movimiento dibujados por [WidgetFrameArt]. Si no hay GIFs o falla, el avatar por defecto animado.
+     */
+    fun framesForWidget(context: Context, sizePx: Int, advance: Boolean): List<Bitmap> {
+        val anims = listAnimations(context)
+        val chosen = if (advance) advance(context, anims) else current(context, anims)
+        val frames = chosen?.let { decodeFrames(context, it, sizePx) }.orEmpty()
+        val sources = frames.ifEmpty { listOf(defaultFrame(context, sizePx)) }
+        return WidgetFrameArt.render(sources, sizePx)
+    }
+
+    /** Compatibilidad: cuadros de una animación al azar (sin repetir la anterior). */
     fun nextFrames(context: Context, sizePx: Int): List<Bitmap> {
         val anims = listAnimations(context)
         val chosen = pickNext(context, anims)
+        chosen?.let { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CURRENT, it.id).apply() }
         val frames = chosen?.let { decodeFrames(context, it, sizePx) }.orEmpty()
         return frames.ifEmpty { listOf(defaultFrame(context, sizePx)) }
     }

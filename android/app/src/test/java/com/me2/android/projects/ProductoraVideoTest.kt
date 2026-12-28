@@ -126,7 +126,7 @@ class ProductoraVideoTest {
     }
 
     @Test
-    fun bitacoraButton_sitsBelowProyectosAndOpensProductoraScreen() {
+    fun bitacoraButton_sitsAfterGalleryAndOpensProductoraScreen() {
         val xml = java.io.File("src/main/res/layout/activity_main.xml").takeIf { it.exists() }
             ?: java.io.File("app/src/main/res/layout/activity_main.xml")
         val text = xml.readText()
@@ -134,7 +134,9 @@ class ProductoraVideoTest {
         val productora = text.indexOf("@+id/bitacoraProductoraButton")
         val galeria = text.indexOf("@+id/generatedGalleryButton")
         assertTrue(proyectos in 0 until productora)
-        assertTrue(productora < galeria)
+        // Orden pedido: PROYECTOS, DESCARGAS, GALERÍA DE IMÁGENES, PRODUCTORA DE VIDEO.
+        val descargas = text.indexOf("@+id/bitacoraDownloadsButton")
+        assertTrue(proyectos < descargas && descargas < galeria && galeria < productora)
         assertTrue(text.contains("PRODUCTORA DE VIDEO  ›"))
         val kt = java.io.File("src/main/java/com/me2/android/MainActivity.kt").takeIf { it.exists() }
             ?: java.io.File("app/src/main/java/com/me2/android/MainActivity.kt")

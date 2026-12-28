@@ -520,6 +520,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
+        runCatching { Me2HomeWidgetProvider.onOpenedFromWidget(this, intent) }
         sessionStartedAt = SystemClock.elapsedRealtime()
         // Clips nuevos (drop-in en filesDir/ME2_MEDIA) se descubren sin tocar código.
         if (::mediaLibrary.isInitialized) {

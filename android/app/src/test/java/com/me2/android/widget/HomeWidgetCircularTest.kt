@@ -54,13 +54,18 @@ class HomeWidgetCircularTest {
         val layout = file("res/layout/widget_me2_home.xml").readText()
         assertTrue(layout.contains("<ViewFlipper"))
         assertTrue(layout.contains("android:autoStart=\"true\""))
-        for (i in 0..5) assertTrue("frame $i", layout.contains("@+id/widgetFrame$i"))
+        for (i in 0..11) assertTrue("frame $i", layout.contains("@+id/widgetFrame$i"))
+        assertTrue(layout.contains("android:flipInterval=\"230\""))
+        assertEquals("fitCenter en los 12 cuadros", 12, Regex("android:scaleType=\"fitCenter\"").findAll(layout).count())
+        assertFalse("sin fondo oval que se deforme", layout.contains("bg_widget_ring"))
+        assertFalse(layout.contains("centerCrop"))
+        assertTrue(layout.contains("android:textSize=\"15sp\""))
+        assertTrue(layout.contains("android:textSize=\"11sp\""))
         assertTrue(layout.contains("<TextClock"))
         assertTrue(layout.contains("@+id/widgetTemp"))
-        assertTrue(layout.contains("@drawable/bg_widget_ring"))
-        val ring = file("res/drawable/bg_widget_ring.xml").readText()
-        assertTrue(ring.contains("oval"))
-        assertTrue("acento coral sutil", ring.contains("FF6C74"))
+        val art = file("java/com/me2/android/widget/WidgetFrameArt.kt").readText()
+        assertTrue(art.contains("0xFF00E5C8"))
+        assertTrue(art.contains("RadialGradient"))
     }
 
     @Test fun receiverHabilitadoYExportadoEnPackageManager() {
@@ -73,12 +78,16 @@ class HomeWidgetCircularTest {
     @Test fun cargaGifPorDefectoDeWidgetGifs() {
         val ctx = RuntimeEnvironment.getApplication()
         val anims = WidgetGifAssets.listAnimations(ctx)
-        assertTrue(anims.toString(), anims.any { it.id == "musica_01.gif" && it.gif })
-        val frames = WidgetGifAssets.nextFrames(ctx, 160)
+        assertEquals(anims.toString(), listOf("musica_01", "musica_02", "musica_03", "musica_04"), anims.map { it.id })
+        anims.forEach { assertEquals(it.id, 12, it.paths.size) }
+        for (i in 1..4) assertTrue(file("assets/widget_gifs/musica_0$i.gif").length() > 100_000)
+        val frames = WidgetGifAssets.framesForWidget(ctx, 160, advance = false)
         assertTrue(frames.isNotEmpty())
+        assertEquals(12, frames.size)
         frames.forEach {
-            assertEquals(160, it.width); assertEquals(160, it.height)
-            assertEquals("esquina transparente = recorte circular", 0, it.getPixel(0, 0) ushr 24)
+            assertEquals(it.width, it.height)
+            assertEquals("esquina transparente = aura que no toca el borde", 0, it.getPixel(0, 0) ushr 24)
+            assertEquals(0, it.getPixel(it.width - 1, it.height - 1) ushr 24)
         }
     }
 
@@ -103,14 +112,61 @@ class HomeWidgetCircularTest {
 
     @Test fun muestreoDeCuadrosYTemperatura() {
         assertEquals(listOf(0, 1, 2), WidgetGifAssets.sampleIndices(3))
-        assertEquals(6, WidgetGifAssets.sampleIndices(12).size)
+        assertEquals(12, WidgetGifAssets.sampleIndices(12).size)
+        assertEquals(12, WidgetGifAssets.sampleIndices(36).size)
         assertEquals(0, WidgetGifAssets.sampleIndices(12).first())
         assertEquals(emptyList<Int>(), WidgetGifAssets.sampleIndices(0))
         assertNull(Me2HomeWidgetProvider.temperatureLabel("—°C"))
         assertNull(Me2HomeWidgetProvider.temperatureLabel(null))
         assertEquals("22°C", Me2HomeWidgetProvider.temperatureLabel(" 22°C "))
+        assertEquals("31°C", Me2HomeWidgetProvider.temperatureLabel("31°C · Despejado"))
         assertTrue(Me2HomeWidgetProvider.isXiaomiFamily("Xiaomi", "POCO"))
         assertFalse(Me2HomeWidgetProvider.isXiaomiFamily("samsung", "samsung"))
+    }
+
+    @Test fun rotaEntreLosCuatroGifsEnOrden() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val anims = WidgetGifAssets.listAnimations(ctx)
+        val first = WidgetGifAssets.current(ctx, anims)!!.id
+        val seen = mutableListOf(first)
+        repeat(4) { seen += WidgetGifAssets.advance(ctx, anims)!!.id }
+        assertEquals(first, seen.last())
+        assertEquals(4, seen.take(4).toSet().size)
+        val keep = WidgetGifAssets.current(ctx, anims)!!.id
+        WidgetGifAssets.framesForWidget(ctx, 120, advance = false)
+        assertEquals(keep, WidgetGifAssets.current(ctx, anims)!!.id)
+        val provider = file("java/com/me2/android/widget/Me2HomeWidgetProvider.kt").readText()
+        assertTrue(provider.contains("setInexactRepeating"))
+        assertTrue(provider.contains("override fun onDisabled"))
+        assertTrue(file("AndroidManifest.xml").readText().contains("android.intent.action.BOOT_COMPLETED"))
+    }
+
+    @Test fun presupuestoDeBitmapsBajoElLimiteDelBinder() {
+        val side = Me2HomeWidgetProvider.bitmapSide(12, 400)
+        assertTrue("side $side", side * side * 4 * 12 < 900_000)
+        assertTrue(side >= 96)
+    }
+
+    @Test fun climaBreveDesdeOpenMeteoYCache() {
+        val ctx = RuntimeEnvironment.getApplication()
+        assertEquals("31°C", WidgetWeather.parseOpenMeteo("""{"current":{"temperature_2m":30.6}}"""))
+        assertEquals("-2°C", WidgetWeather.parseOpenMeteo("""{"current":{"temperature_2m":-1.7}}"""))
+        assertNull(WidgetWeather.parseOpenMeteo("""{"current":{}}"""))
+        assertNull(WidgetWeather.parseOpenMeteo("no json"))
+        val ip = WidgetWeather.parseIpLocation("""{"latitude":-34.85,"longitude":-58.52}""")!!
+        assertEquals(-34.85, ip[0], 0.001)
+        assertNull(WidgetWeather.parseIpLocation("""{"success":false}"""))
+        assertTrue(WidgetWeather.openMeteoUrl(-34.6, -58.38).startsWith("https://api.open-meteo.com/"))
+        assertTrue(WidgetWeather.isStale(0L, 1000L))
+        assertFalse(WidgetWeather.isStale(1000L, 1000L + 10 * 60 * 1000L))
+        assertTrue(WidgetWeather.isStale(1000L, 1000L + 31 * 60 * 1000L))
+        WidgetWeather.save(ctx, "31°C", 5_000L)
+        assertEquals("31°C", WidgetWeather.displayLabel(ctx))
+        assertFalse(WidgetWeather.needsRefresh(ctx, 6_000L))
+        assertTrue(WidgetWeather.needsRefresh(ctx, 5_000L + 31 * 60 * 1000L))
+        val layout = file("res/layout/widget_me2_home.xml").readText()
+        assertTrue("la hora se mantiene", layout.contains("<TextClock"))
+        assertTrue(layout.indexOf("@+id/widgetTemp") > layout.indexOf("@+id/widgetTime"))
     }
 
     @Test fun widgetVisiblePorDefecto() {
