@@ -22,17 +22,15 @@ import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
 /**
- * Widget circular ME2: cada cuadro es un bitmap cuadrado 1:1 con retrato, anillo teal y aura radial pareja;
- * los 12 cuadros del GIF actual se animan con un ViewFlipper de ImageView fijos. Abajo, dentro del círculo:
- * hora (TextClock) y temperatura (Open-Meteo / caché de ME2).
- * Rota entre los 4 GIFs cada ~2 min (alarma inexacta mientras el widget está colocado), al tocar el widget
- * (que además abre ME2) y en cada actualización del sistema.
- * El switch de la bitácora solo oculta/muestra el contenido; nunca deshabilita el receiver.
+ * Widget circular ME2 HD: 36 clips secuenciales (3 minutos completos) x 30 cuadros WebP circulares 360x360
+ * a 6 fps exactos (167 ms), cargados con RemoteViews.setImageViewResource (sin limite Binder, maxima nitidez).
+ * Encima, una capa fija con anillo teal + aura 360° + vinieta inferior; abajo, hora (TextClock) y temperatura
+ * (Open-Meteo / cache de ME2). Rota secuencialmente entre los 36 clips cada ~2 min, al tocar el widget y en
+ * cada actualizacion del sistema.
  */
 class Me2HomeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        // Actualización del sistema (mínimo 30 min): pasa al siguiente GIF.
-        appWidgetIds.forEach { id -> updateOne(context, appWidgetManager, id, advance = true) }
+        appWidgetIds.forEachIndexed { i, id -> updateOne(context, appWidgetManager, id, advance = i == 0) }
         scheduleRotation(context)
         refreshWeatherAsync(context, null)
     }
@@ -60,7 +58,6 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    // Al redimensionar: el bitmap cuadrado con fitCenter mantiene el círculo; solo se reajusta el texto.
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
         updateOne(context, manager, appWidgetId, advance = false)
     }
@@ -70,21 +67,24 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
         const val ACTION_ROTATE = "com.me2.android.widget.ROTATE_GIF"
         const val EXTRA_FROM_WIDGET = "com.me2.android.widget.FROM_WIDGET"
 
-        /** Llamar desde MainActivity cuando se abre desde el widget: pasa al siguiente GIF. */
+        /** Llamar desde MainActivity cuando se abre desde el widget: avanza al siguiente clip HD. */
         fun onOpenedFromWidget(activity: android.app.Activity, intent: Intent?) {
             if (intent?.getBooleanExtra(EXTRA_FROM_WIDGET, false) != true) return
             intent.removeExtra(EXTRA_FROM_WIDGET)
             val app = activity.applicationContext
             thread(name = "me2-widget-rotate") { runCatching { rotateAll(app) } }
         }
+
         const val ROTATE_EVERY_MS = 2 * 60 * 1000L
-        /** Presupuesto total de píxeles ARGB para los cuadros (≈780 KB < límite de 1 MB del Binder). */
+        /** Presupuesto de referencia para bitmaps sobre Binder (< 1 MB). */
         const val BITMAP_BUDGET_BYTES = 780_000
 
         val FRAME_IDS = intArrayOf(
-            R.id.widgetFrame0, R.id.widgetFrame1, R.id.widgetFrame2, R.id.widgetFrame3,
-            R.id.widgetFrame4, R.id.widgetFrame5, R.id.widgetFrame6, R.id.widgetFrame7,
-            R.id.widgetFrame8, R.id.widgetFrame9, R.id.widgetFrame10, R.id.widgetFrame11
+            R.id.widgetFrame0, R.id.widgetFrame1, R.id.widgetFrame2, R.id.widgetFrame3, R.id.widgetFrame4, R.id.widgetFrame5,
+            R.id.widgetFrame6, R.id.widgetFrame7, R.id.widgetFrame8, R.id.widgetFrame9, R.id.widgetFrame10, R.id.widgetFrame11,
+            R.id.widgetFrame12, R.id.widgetFrame13, R.id.widgetFrame14, R.id.widgetFrame15, R.id.widgetFrame16, R.id.widgetFrame17,
+            R.id.widgetFrame18, R.id.widgetFrame19, R.id.widgetFrame20, R.id.widgetFrame21, R.id.widgetFrame22, R.id.widgetFrame23,
+            R.id.widgetFrame24, R.id.widgetFrame25, R.id.widgetFrame26, R.id.widgetFrame27, R.id.widgetFrame28, R.id.widgetFrame29
         )
 
         private fun placedIds(context: Context): IntArray =
@@ -109,7 +109,7 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        /** Alarma inexacta cada ~2 min (no despierta el teléfono dormido); solo mientras haya widget colocado. */
+        /** Alarma inexacta cada ~2 min (no despierta el telefono dormido); solo mientras haya widget colocado. */
         fun scheduleRotation(context: Context) {
             runCatching {
                 if (placedIds(context).isEmpty()) return
@@ -127,7 +127,7 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             runCatching { (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(rotationIntent(context)) }
         }
 
-        /** Refresca la temperatura en segundo plano si falta o tiene más de 30 min, y repinta el widget. */
+        /** Refresca la temperatura en segundo plano si falta o tiene mas de 30 min, y repinta el widget. */
         fun refreshWeatherAsync(context: Context, pending: android.content.BroadcastReceiver.PendingResult?) {
             val app = context.applicationContext
             if (!WidgetWeather.needsRefresh(app)) { pending?.finish(); return }
@@ -140,7 +140,7 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        /** Garantiza que el receiver esté habilitado (por si alguna versión anterior lo hubiera deshabilitado). */
+        /** Garantiza que el receiver este habilitado. */
         fun ensureReceiverEnabled(context: Context) {
             runCatching {
                 val pm = context.packageManager
@@ -177,12 +177,11 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
         fun temperatureLabel(raw: String?): String? {
             val t = raw?.trim().orEmpty()
             if (t.isEmpty() || t.none { it.isDigit() }) return null
-            // Solo la parte breve "31°C" aunque el texto guardado traiga más datos.
             val m = Regex("-?\\d+\\s*°\\s*[CF]?").find(t)?.value?.replace(" ", "")
             return m ?: t
         }
 
-        /** Lado del bitmap cuadrado para [frames] cuadros (+1 capa fija de anillo) sin pasar el presupuesto del Binder. */
+        /** Lado del bitmap cuadrado para [frames] cuadros (+1 capa fija) sin pasar el presupuesto del Binder. */
         fun bitmapSide(frames: Int, wantedPx: Int): Int {
             val n = frames.coerceAtLeast(1) + 1
             val maxSide = sqrt(BITMAP_BUDGET_BYTES.toDouble() / (4.0 * n)).toInt()
@@ -207,23 +206,17 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             }
             val square = squareFor(context, manager, appWidgetId)
             val density = context.resources.displayMetrics.density
-            // Área cuadrada centrada: el texto inferior queda alineado con el círculo aunque la celda no sea cuadrada.
             views.setViewPadding(
                 R.id.widgetRoot,
                 (square.padH * density).toInt(), (square.padV * density).toInt(),
                 (square.padH * density).toInt(), (square.padV * density).toInt()
             )
-            val wanted = (square.side * density).toInt().coerceIn(96, 220)
-            val frames = runCatching { WidgetGifAssets.framesForWidget(context, bitmapSide(FRAME_IDS.size, wanted), advance) }
-                .getOrDefault(emptyList())
-                .ifEmpty { WidgetFrameArt.render(listOf(WidgetGifAssets.defaultFrame(context, 160)), bitmapSide(FRAME_IDS.size, wanted)) }
-            applyFrames(views, frames)
-            val overlaySide = frames.firstOrNull()?.width ?: bitmapSide(FRAME_IDS.size, wanted)
+            val frameResIds = WidgetHdClips.framesForWidget(context, advance)
+            applyFrameResources(views, frameResIds)
+            val overlaySide = (square.side * density).toInt().coerceIn(160, 320)
             views.setImageViewBitmap(R.id.widgetOverlay, WidgetFrameArt.renderOverlay(overlaySide))
             positionInfo(context, views, square.side)
 
-            // Tap: abre ME2 directo (PendingIntent de actividad, permitido siempre desde el launcher)
-            // y avisa al provider para dejar listo el siguiente GIF.
             val open = PendingIntent.getActivity(
                 context,
                 1000 + appWidgetId,
@@ -236,37 +229,27 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(appWidgetId, views)
         }
 
-        /**
-         * Hora + temperatura apoyadas en el arco inferior del círculo, como me2-widget-demo.png: la base del bloque
-         * queda a ~8,5% del lado del bitmap por encima del borde inferior (el anillo termina a ~3,75% del borde,
-         * así que el texto queda ~5% del lado / ~6-7% del diámetro por encima del borde interior del anillo).
-         * El bitmap cuadrado se muestra fitCenter: si el área no es cuadrada hay bandas (letterbox).
-         */
-        const val INFO_BOTTOM_FRACTION = 0.085f
-
+        /** Margen inferior del bloque hora+temperatura (dp) para apoyarlo en el arco inferior dentro del circulo. */
         fun infoBottomMarginDp(widthDp: Int, heightDp: Int): Float {
-            val side = minOf(widthDp, heightDp).toFloat()
-            val letterbox = (heightDp - side) / 2f
-            return letterbox + side * INFO_BOTTOM_FRACTION
+            val side = minOf(widthDp, heightDp).coerceAtLeast(1)
+            val letterboxV = ((heightDp - side) / 2f).coerceAtLeast(0f)
+            return letterboxV + side * 0.085f
         }
 
         private fun positionInfo(context: Context, views: RemoteViews, sideDp: Int) {
             val marginDp = infoBottomMarginDp(sideDp, sideDp)
             val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, marginDp, context.resources.displayMetrics).toInt()
-            // Padding del contenedor (no del bloque de texto): antes se aplicaba como paddingBottom del propio
-            // LinearLayout y, sumado a su margen, subía la hora hasta la boca/mentón.
             views.setViewPadding(R.id.widgetInfoHost, 0, 0, 0, px)
-            // Escala suave del texto con el tamaño del widget (14sp / 10sp como la demo).
             val k = (sideDp / 150f).coerceIn(0.8f, 1.35f)
             views.setTextViewTextSize(R.id.widgetTime, TypedValue.COMPLEX_UNIT_SP, 14f * k)
             views.setTextViewTextSize(R.id.widgetTemp, TypedValue.COMPLEX_UNIT_SP, 10f * k)
         }
 
-        /** Pone los cuadros en los ImageView fijos; si hay menos cuadros que vistas, se repiten en ciclo. */
-        fun applyFrames(views: RemoteViews, frames: List<android.graphics.Bitmap>) {
-            if (frames.isEmpty()) return
+        /** Aplica los 30 recursos nativos HD al ViewFlipper (4 bytes por cuadro sobre Binder). */
+        fun applyFrameResources(views: RemoteViews, resIds: IntArray) {
+            if (resIds.isEmpty()) return
             FRAME_IDS.forEachIndexed { i, id ->
-                views.setImageViewBitmap(id, frames[i % frames.size])
+                views.setImageViewResource(id, resIds[i % resIds.size])
                 views.setViewVisibility(id, View.VISIBLE)
             }
         }

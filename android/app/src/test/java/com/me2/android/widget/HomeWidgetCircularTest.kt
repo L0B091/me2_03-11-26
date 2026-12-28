@@ -11,7 +11,6 @@ import org.robolectric.annotation.Config
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
-import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -50,22 +49,21 @@ class HomeWidgetCircularTest {
         assertFalse(desc, desc.contains("(BA)"))
     }
 
-    @Test fun layoutCircularConFlipperRelojYTemperatura() {
+    @Test fun layoutCircularConFlipper30CuadrosRelojYTemperatura() {
         val layout = file("res/layout/widget_me2_home.xml").readText()
         assertTrue(layout.contains("<ViewFlipper"))
         assertTrue(layout.contains("android:autoStart=\"true\""))
-        for (i in 0..11) assertTrue("frame $i", layout.contains("@+id/widgetFrame$i"))
-        assertTrue(layout.contains("android:flipInterval=\"170\""))
+        for (i in 0..29) assertTrue("frame $i", layout.contains("@+id/widgetFrame$i"))
+        assertTrue(layout.contains("android:flipInterval=\"167\""))
         assertFalse("sin fundido de entrada: cambio de cuadro instantaneo", layout.contains("android:inAnimation"))
         assertFalse("sin fundido de salida: cambio de cuadro instantaneo", layout.contains("android:outAnimation"))
-        // Fondo transparente: ningun fondo opaco ni cuadrado en el layout.
         val backgrounds = layout.lines().filter { it.contains("android:background=") }
         assertTrue("fondos declarados transparentes", backgrounds.isNotEmpty() && backgrounds.all { it.contains("@android:color/transparent") })
         assertTrue(layout.contains("@+id/widgetOverlay"))
         assertTrue(layout.contains("@+id/widgetInfoHost"))
         assertTrue("hora + temperatura con gravedad inferior", layout.contains("bottom|center_horizontal"))
         assertFalse("sin margen fijo que suba el texto", layout.contains("layout_marginBottom"))
-        assertEquals("fitCenter en los 12 cuadros + capa fija", 13, Regex("android:scaleType=\"fitCenter\"").findAll(layout).count())
+        assertEquals("fitCenter en los 30 cuadros + capa fija", 31, Regex("android:scaleType=\"fitCenter\"").findAll(layout).count())
         assertFalse("sin fondo oval que se deforme", layout.contains("bg_widget_ring"))
         assertFalse(layout.contains("centerCrop"))
         assertTrue(layout.contains("android:textSize=\"14sp\""))
@@ -84,76 +82,49 @@ class HomeWidgetCircularTest {
         assertTrue(info.exported)
     }
 
-    @Test fun cargaGifPorDefectoDeWidgetGifs() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val anims = WidgetGifAssets.listAnimations(ctx)
-        assertEquals(anims.toString(), listOf("musica_01", "musica_02", "musica_03", "musica_04"), anims.map { it.id })
-        anims.forEach { assertEquals(it.id, 12, it.paths.size) }
-        for (i in 1..4) assertTrue(file("assets/widget_gifs/musica_0$i.gif").length() > 100_000)
-        val frames = WidgetGifAssets.framesForWidget(ctx, 160, advance = false)
-        assertTrue(frames.isNotEmpty())
-        assertEquals(12, frames.size)
-        frames.forEach {
-            assertEquals(it.width, it.height)
-            assertEquals("esquina transparente = aura que no toca el borde", 0, it.getPixel(0, 0) ushr 24)
-            assertEquals(0, it.getPixel(it.width - 1, it.height - 1) ushr 24)
+    @Test fun treintaYSeisClipsHdDeTreintaCuadrosTresMinutos() {
+        assertEquals(36, WidgetHdClips.CLIP_COUNT)
+        assertEquals(30, WidgetHdClips.FRAMES_PER_CLIP)
+        assertEquals(36, WidgetHdClips.CLIPS.size)
+        assertEquals(30, Me2HomeWidgetProvider.FRAME_IDS.size)
+        val allIds = mutableSetOf<Int>()
+        for (c in 1..36) {
+            val arr = WidgetHdClips.CLIPS[c - 1]
+            assertEquals("clip $c", 30, arr.size)
+            for (f in 0..29) {
+                assertTrue("id valido c$c f$f", arr[f] != 0)
+                allIds += arr[f]
+                val fname = "res/drawable-nodpi/widget_c%02d_f%02d.webp".format(c, f)
+                assertTrue("existe $fname", file(fname).length() > 1000)
+            }
         }
+        assertEquals("1080 cuadros unicos (180 s a 6 fps)", 1080, allIds.size)
     }
 
-    @Test fun eligeGifAlAzarSinRepetirElAnterior() {
+    @Test fun rotaSecuencialmentePorLos36Clips() {
         val ctx = RuntimeEnvironment.getApplication()
-        val anims = listOf("a.gif", "b.gif", "c.gif").map { WidgetGifAssets.Animation(it, listOf("widget_gifs/$it"), true) }
-        val r = Random(7)
-        var prev: String? = null
-        val seen = mutableSetOf<String>()
-        repeat(60) {
-            val next = WidgetGifAssets.pickNext(ctx, anims, r)!!.id
-            assertNotEquals(prev, next)
-            seen += next
-            prev = next
-        }
-        assertEquals(3, seen.size)
-        assertEquals(prev, ctx.getSharedPreferences("me2_widget_frames", 0).getString("last_widget_gif", null))
-        val solo = listOf(WidgetGifAssets.Animation("solo.gif", listOf("widget_gifs/solo.gif"), true))
-        assertEquals("solo.gif", WidgetGifAssets.pickNext(ctx, solo, r)!!.id)
-        assertNull(WidgetGifAssets.pickNext(ctx, emptyList(), r))
+        val first = WidgetHdClips.currentIndex(ctx)
+        val seen = mutableListOf(first)
+        repeat(36) { seen += WidgetHdClips.advanceIndex(ctx) }
+        assertEquals(first, seen.last())
+        assertEquals(36, seen.take(36).toSet().size)
+        val keep = WidgetHdClips.currentIndex(ctx)
+        WidgetHdClips.framesForWidget(ctx, advance = false)
+        assertEquals(keep, WidgetHdClips.currentIndex(ctx))
+        val provider = file("java/com/me2/android/widget/Me2HomeWidgetProvider.kt").readText()
+        assertTrue(provider.contains("views.setImageViewResource("))
+        assertTrue(provider.contains("setInexactRepeating"))
+        assertTrue(provider.contains("override fun onDisabled"))
+        assertTrue(file("AndroidManifest.xml").readText().contains("android.intent.action.BOOT_COMPLETED"))
     }
 
-    @Test fun muestreoDeCuadrosYTemperatura() {
-        assertEquals(listOf(0, 1, 2), WidgetGifAssets.sampleIndices(3))
-        assertEquals(12, WidgetGifAssets.sampleIndices(12).size)
-        assertEquals(12, WidgetGifAssets.sampleIndices(36).size)
-        assertEquals(0, WidgetGifAssets.sampleIndices(12).first())
-        assertEquals(emptyList<Int>(), WidgetGifAssets.sampleIndices(0))
+    @Test fun temperaturaYFamiliaXiaomi() {
         assertNull(Me2HomeWidgetProvider.temperatureLabel("—°C"))
         assertNull(Me2HomeWidgetProvider.temperatureLabel(null))
         assertEquals("22°C", Me2HomeWidgetProvider.temperatureLabel(" 22°C "))
         assertEquals("31°C", Me2HomeWidgetProvider.temperatureLabel("31°C · Despejado"))
         assertTrue(Me2HomeWidgetProvider.isXiaomiFamily("Xiaomi", "POCO"))
         assertFalse(Me2HomeWidgetProvider.isXiaomiFamily("samsung", "samsung"))
-    }
-
-    @Test fun rotaEntreLosCuatroGifsEnOrden() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val anims = WidgetGifAssets.listAnimations(ctx)
-        val first = WidgetGifAssets.current(ctx, anims)!!.id
-        val seen = mutableListOf(first)
-        repeat(4) { seen += WidgetGifAssets.advance(ctx, anims)!!.id }
-        assertEquals(first, seen.last())
-        assertEquals(4, seen.take(4).toSet().size)
-        val keep = WidgetGifAssets.current(ctx, anims)!!.id
-        WidgetGifAssets.framesForWidget(ctx, 120, advance = false)
-        assertEquals(keep, WidgetGifAssets.current(ctx, anims)!!.id)
-        val provider = file("java/com/me2/android/widget/Me2HomeWidgetProvider.kt").readText()
-        assertTrue(provider.contains("setInexactRepeating"))
-        assertTrue(provider.contains("override fun onDisabled"))
-        assertTrue(file("AndroidManifest.xml").readText().contains("android.intent.action.BOOT_COMPLETED"))
-    }
-
-    @Test fun presupuestoDeBitmapsBajoElLimiteDelBinder() {
-        val side = Me2HomeWidgetProvider.bitmapSide(12, 400)
-        assertTrue("side $side", side * side * 4 * 12 < 900_000)
-        assertTrue(side >= 96)
     }
 
     @Test fun climaBreveDesdeOpenMeteoYCache() {
@@ -185,20 +156,7 @@ class HomeWidgetCircularTest {
 
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun retratoCircularSinCuadradoNegroYCapaFijaTransparente() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val frames = WidgetGifAssets.framesForWidget(ctx, 200, advance = false)
-        assertEquals(12, frames.size)
-        for (f in frames) {
-            val s = f.width
-            assertTrue(f.hasAlpha())
-            for ((x, y) in listOf(0 to 0, s - 1 to 0, 0 to s - 1, s - 1 to s - 1)) assertEquals(0, f.getPixel(x, y) ushr 24)
-            // Esquinas del cuadrado del retrato (antes quedaban negras y opacas): ahora transparentes.
-            for ((fx, fy) in listOf(0.11f to 0.11f, 0.89f to 0.11f, 0.11f to 0.89f, 0.89f to 0.89f)) {
-                assertEquals("esquina del retrato", 0, f.getPixel((s * fx).toInt(), (s * fy).toInt()) ushr 24)
-            }
-            assertEquals("centro opaco", 255, f.getPixel(s / 2, s / 2) ushr 24)
-        }
+    fun overlayFijoTransparenteConAnilloYVinietaInferior() {
         val ov = WidgetFrameArt.renderOverlay(200)
         assertTrue(ov.hasAlpha())
         for ((x, y) in listOf(0 to 0, 199 to 0, 0 to 199, 199 to 199)) assertEquals(0, ov.getPixel(x, y) ushr 24)
@@ -218,4 +176,17 @@ class HomeWidgetCircularTest {
         assertTrue(provider.contains("WidgetFrameArt.renderOverlay"))
     }
 
+    @Test fun bitacoraEspaciadoEquilibradoDebajoDeEnlacePsicologico() {
+        val mainXml = file("res/layout/activity_main.xml").readText()
+        val linkIdx = mainXml.indexOf("linkProgressBar")
+        val avatarIdx = mainXml.indexOf("avatarVideoSwitch")
+        val prodIdx = mainXml.indexOf("bitacoraProductoraButton")
+        val signOutIdx = mainXml.indexOf("signOutButton")
+        assertTrue(linkIdx in 1 until avatarIdx)
+        assertTrue(avatarIdx < prodIdx && prodIdx < signOutIdx)
+        val betweenLinkAndAvatar = mainXml.substring(linkIdx, avatarIdx)
+        val betweenProdAndSignOut = mainXml.substring(prodIdx, signOutIdx)
+        assertTrue("espacio mayor debajo de ENLACE PSICOLOGICO", betweenLinkAndAvatar.contains("android:layout_weight=\"3\""))
+        assertTrue("separacion limpia arriba de TERMINAR SESION", betweenProdAndSignOut.contains("android:layout_weight=\"1\""))
+    }
 }

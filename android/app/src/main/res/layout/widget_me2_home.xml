@@ -1,23 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget circular ME2 (como me2-widget-demo.png): fondo 100% transparente. El ViewFlipper muestra los retratos
-     circulares (bitmaps cuadrados 1:1, fitCenter) SIN animación de fundido: cambio de cuadro instantáneo, como un video.
-     Encima, una capa FIJA con aura radial + anillo teal + viñeta inferior (nunca parpadea). Abajo, dentro del círculo:
-     hora + temperatura, apoyadas en el arco inferior. -->
+<!-- Widget circular ME2 HD: fondo 100% transparente. El ViewFlipper reproduce 30 cuadros WebP circulares 360x360
+     a 6 fps exactos (flipInterval="167") mediante setImageViewResource (sin limite Binder, maxima nitidez) y SIN
+     animacion de fundido (cero parpadeo). Encima, una capa FIJA con aura radial 360° + anillo teal + vinieta inferior.
+     Abajo, dentro del circulo: hora (14sp) + temperatura (10sp), apoyadas en el arco inferior. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/transparent">
 
-    <!-- ViewFlipper con 12 ImageView fijos (declarados en el layout: confiable en todos los launchers, HyperOS incluido).
-         Sin inAnimation/outAnimation: el fundido cruzado dejaba ver el fondo a mitad de camino y parecía un flash. -->
     <ViewFlipper
         android:id="@+id/widgetFlipper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@android:color/transparent"
         android:autoStart="true"
-        android:flipInterval="170"
+        android:flipInterval="167"
         android:measureAllChildren="false">
 
         <ImageView
@@ -26,7 +24,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f00"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -35,7 +33,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f01"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -44,7 +42,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f02"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -53,7 +51,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f03"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -62,7 +60,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f04"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -71,7 +69,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f05"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -80,7 +78,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f06"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -89,7 +87,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f07"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -98,7 +96,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f08"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -107,7 +105,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f09"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -116,7 +114,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f10"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -125,21 +123,182 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_avatar_default"
+            android:src="@drawable/widget_c01_f11"
             android:contentDescription="@string/app_name" />
 
+        <ImageView
+            android:id="@+id/widgetFrame12"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f12"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame13"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f13"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame14"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f14"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame15"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f15"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame16"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f16"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame17"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f17"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame18"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f18"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame19"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f19"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame20"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f20"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame21"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f21"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame22"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f22"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame23"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f23"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame24"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f24"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame25"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f25"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame26"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f26"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame27"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f27"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame28"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f28"
+            android:contentDescription="@string/app_name" />
+
+        <ImageView
+            android:id="@+id/widgetFrame29"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_c01_f29"
+            android:contentDescription="@string/app_name" />
     </ViewFlipper>
 
-    <!-- Capa fija: aura 360° + anillo teal + viñeta inferior. -->
+    <!-- Capa fija encima del ViewFlipper: aura radial 360° + anillo teal + vinieta inferior. Nunca parpadea. -->
     <ImageView
         android:id="@+id/widgetOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@android:color/transparent"
         android:scaleType="fitCenter"
-        android:importantForAccessibility="no" />
+        android:contentDescription="@null" />
 
-    <!-- Hora + temperatura apoyadas en el arco inferior del círculo. El margen inferior se ajusta al círculo real
+    <!-- Hora y temperatura sobre el arco inferior, dentro del circulo. La separacion al borde inferior se aplica
          con paddingBottom de este contenedor (RemoteViews.setViewPadding funciona desde API 24). -->
     <FrameLayout
         android:id="@+id/widgetInfoHost"

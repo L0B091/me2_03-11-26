@@ -497,6 +497,12 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- Mayor espacio libre debajo de ENLACE PSICOLÓGICO (~75% del espacio sobrante). -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="3" />
+
         <!-- AVATAR EN VIDEO: apagado, el contenedor de video se oculta (GONE) y el chat ocupa todo el alto. -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -770,10 +776,12 @@
                 android:textSize="9sp" />
         </LinearLayout>
 
+        <!-- Separación limpia (~25% del espacio sobrante) entre opciones y TERMINAR SESIÓN. -->
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:minHeight="24dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/signOutButton"
