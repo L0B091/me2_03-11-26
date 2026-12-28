@@ -1,6 +1,7 @@
 package com.me2.android.offline
 
 import com.me2.android.data.LocalConversationEntry
+import com.me2.android.data.withQuotePrefix
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -52,7 +53,7 @@ class PendingChatFlusher<R>(
             val pending = entries.filter { it.role == "user" && it.pending && it.text.isNotBlank() }.sortedBy { it.timestamp }
             if (pending.isEmpty()) return null
             return Batch(
-                message = pending.joinToString("\n") { it.text.trim() },
+                message = pending.joinToString("\n") { it.withQuotePrefix().text.trim() },
                 timestamps = pending.map { it.timestamp }.toSet(),
                 count = pending.size
             )

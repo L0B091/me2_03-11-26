@@ -25,6 +25,8 @@ class MainChatStore(context: Context) {
                 val text = item.optString("text")
                 val imagePath = item.optString("imagePath").takeIf { it.isNotBlank() }
                 val gifUrl = item.optString("gifUrl").takeIf { it.isNotBlank() }
+                val quotedText = item.optString("quotedText").takeIf { it.isNotBlank() }
+                val quotedAuthor = item.optString("quotedAuthor").takeIf { it.isNotBlank() }
                 if (text.isBlank() && imagePath == null && gifUrl == null) null else LocalConversationEntry(
                     role = item.optString("role", "user"),
                     text = text,
@@ -33,7 +35,9 @@ class MainChatStore(context: Context) {
                     reaction = item.optString("reaction").takeIf { it.isNotBlank() },
                     pending = item.optBoolean("pendiente", false),
                     imagePath = imagePath,
-                    gifUrl = gifUrl
+                    gifUrl = gifUrl,
+                    quotedAuthor = quotedAuthor,
+                    quotedText = quotedText
                 )
             }
             Snapshot(list, o.optLong("hiddenThrough", 0L))
@@ -51,6 +55,7 @@ class MainChatStore(context: Context) {
                         if (e.pending) put("pendiente", true)
                         e.imagePath?.let { put("imagePath", it) }
                         e.gifUrl?.let { put("gifUrl", it) }
+                        e.quotedText?.let { put("quotedText", it); e.quotedAuthor?.let { a -> put("quotedAuthor", a) } }
                     })
                 }
             })

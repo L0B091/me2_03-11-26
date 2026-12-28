@@ -20,6 +20,8 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -33,8 +35,8 @@ import kotlin.math.sin
  *   IDLE:    <rol>_idle.webp -> <rol>_idle.gif -> <rol>.webp -> <rol>.gif -> <rol>.png
  *
  * Si todavía no hay archivo en assets/agent_avatars/, renderiza un ícono Canvas animado liviano estilo Grok Bot
- * (respiración/órbita suave propia de cada rol en IDLE; movimiento vivo propio de cada rol en WORKING:
- * radar del orquestador, paquetes del backend, marcos/cursor del frontend, ondas de la publicidad).
+ * (carita mínima expresiva: respira/flota, parpadea y mira a los costados en IDLE; expresiones animadas
+ * propias de cada rol en WORKING).
  */
 class AgentAvatarView @JvmOverloads constructor(
     context: Context,
@@ -257,6 +259,7 @@ class AgentAvatarView @JvmOverloads constructor(
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val arcRect = RectF()
         private val tmpPath = Path()
+        private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
         fun setRoleAndState(newRole: Role, newState: State) {
             val stateChanged = newState != state
@@ -304,186 +307,214 @@ class AgentAvatarView @JvmOverloads constructor(
             if (size <= 0f) return
             val cx = w / 2f
             val cy = h / 2f
-            val r = size * 0.48f
             val working = state == State.WORKING
-            val pulse = 0.5f + 0.5f * sin(phase * 2.0 * PI).toFloat()
-            val primary = role.primaryColor
-            val secondary = role.secondaryColor
-            val stroke = (size * 0.06f).coerceAtLeast(2f)
+            val t = phase // 0..1 loop
+            val wave = sin(t * 2.0 * PI).toFloat()
+            val color = role.primaryColor
 
-            canvas.drawCircle(cx, cy, r, bgPaint)
-            // Halo interior: respira suave en reposo, late más fuerte trabajando.
-            fillPaint.color = primary
-            fillPaint.alpha = if (working) (40 + (pulse * 50).toInt()) else (16 + (pulse * 22).toInt())
-            canvas.drawCircle(cx, cy, r * (if (working) 0.70f + pulse * 0.16f else 0.66f + pulse * 0.08f), fillPaint)
+            // Aura exterior (solo trabajando, publicidad/orquestador la usan más).
+            if (working && (role == Role.PUBLICIDAD || role == Role.ORQUESTADOR)) {
+                val a = 0.5f + 0.5f * sin(t * 4.0 * PI).toFloat()
+                fillPaint.color = color
+                fillPaint.alpha = (30 + a * 50).toInt()
+                canvas.drawCircle(cx, cy, size * (0.47f + a * 0.025f), fillPaint)
+            }
 
-            ringPaint.strokeWidth = stroke
-            ringPaint.color = primary
-            ringPaint.alpha = if (working) 90 else 120
-            canvas.drawCircle(cx, cy, r - stroke, ringPaint)
+            // Cabeza: círculo relleno del color del agente, con leve respiración.
+            val breathe = if (working) 1f else 1f + wave * 0.012f
+            fillPaint.color = color
+            fillPaint.alpha = 255
+            canvas.drawCircle(cx, cy, size * 0.455f * breathe, fillPaint)
+            // Brillo suave arriba a la izquierda para dar volumen.
+            fillPaint.color = Color.WHITE
+            fillPaint.alpha = 38
+            canvas.drawCircle(cx - size * 0.15f, cy - size * 0.18f, size * 0.16f, fillPaint)
 
-            glyphPaint.strokeWidth = (size * 0.05f).coerceAtLeast(2f)
-            glyphPaint.color = primary
-            glyphPaint.alpha = 245
-            fillPaint.color = secondary
-
+            // Movimiento de la cara dentro del círculo: flota en reposo, rebota/inclina trabajando.
+            var faceDx = 0f
+            var faceDy = sin(t * 2.0 * PI).toFloat() * size * 0.012f
+            var tilt = 0f
             when (role) {
-                Role.ORQUESTADOR -> drawOrquestador(canvas, cx, cy, size, r, stroke, working, pulse)
-                Role.BACKEND -> drawBackend(canvas, cx, cy, size, working, pulse)
-                Role.FRONTEND -> drawFrontend(canvas, cx, cy, size, working, pulse)
-                Role.PUBLICIDAD -> drawPublicidad(canvas, cx, cy, size, r, working, pulse)
+                Role.BACKEND -> if (working) faceDy = -abs(sin(t * 4.0 * PI)).toFloat() * size * 0.035f
+                Role.FRONTEND -> if (working) tilt = sin(t * 2.0 * PI).toFloat() * 9f
+                Role.PUBLICIDAD -> if (working) faceDy = -abs(sin(t * 3.0 * PI)).toFloat() * size * 0.03f
+                else -> Unit
             }
+
+            // Mirada: en reposo recorre izquierda → centro → derecha → centro. Trabajando, según el rol.
+            val glance = glanceFor(role, working, t)
+            faceDx = glance * size * 0.035f
+
+            val blink = blinkAmount(t, working)
+            canvas.save()
+            canvas.rotate(tilt, cx, cy)
+            canvas.translate(faceDx, faceDy)
+            drawFace(canvas, cx, cy, size, working, t, blink, glance)
+            canvas.restore()
+
+            if (working) drawRoleAccents(canvas, cx, cy, size, t)
         }
 
-        /** Orquestador: reposo = núcleo que respira con un satélite en órbita lenta.
-         *  Trabajando = radar: barrido giratorio + anillos que se expanden. */
-        private fun drawOrquestador(canvas: Canvas, cx: Float, cy: Float, size: Float, r: Float, stroke: Float, working: Boolean, pulse: Float) {
-            val orbitR = size * 0.27f
-            if (working) {
-                // Barrido de radar.
-                arcRect.set(cx - (r - stroke), cy - (r - stroke), cx + (r - stroke), cy + (r - stroke))
-                ringPaint.color = role.secondaryColor
-                for (k in 0..5) {
-                    ringPaint.alpha = 220 - k * 34
-                    canvas.drawArc(arcRect, phase * 360f - k * 12f, 12f, false, ringPaint)
-                }
-                // Anillos de radar expandiéndose desde el centro.
-                ringPaint.color = role.primaryColor
-                for (k in 0..1) {
-                    val t = (phase * 2f + k * 0.5f) % 1f
-                    ringPaint.alpha = ((1f - t) * 200).toInt()
-                    canvas.drawCircle(cx, cy, size * (0.08f + t * 0.34f), ringPaint)
-                }
-            } else {
-                glyphPaint.alpha = 150
-                canvas.drawCircle(cx, cy, orbitR, glyphPaint)
-            }
-            val coreR = size * (if (working) 0.10f + pulse * 0.035f else 0.11f + pulse * 0.02f)
-            fillPaint.color = role.primaryColor
-            fillPaint.alpha = 245
-            canvas.drawCircle(cx, cy, coreR, fillPaint)
+        private fun glanceFor(role: Role, working: Boolean, t: Float): Float {
             if (!working) {
-                val angle = phase * 2.0 * PI
-                val sx = cx + orbitR * cos(angle).toFloat()
-                val sy = cy + orbitR * sin(angle).toFloat()
-                fillPaint.color = role.secondaryColor
-                fillPaint.alpha = 235
-                canvas.drawCircle(sx, sy, size * 0.055f, fillPaint)
+                // 4 tramos: centro, izquierda, centro, derecha con transiciones suaves.
+                val seg = (t * 4f)
+                val idx = seg.toInt().coerceIn(0, 3)
+                val f = smooth(seg - idx)
+                val from = floatArrayOf(0f, 0f, -1f, 0f)[idx]
+                val to = floatArrayOf(0f, -1f, 0f, 1f)[idx]
+                // hold mitad del tramo, transición en la segunda mitad
+                val k = if (f < 0.55f) 0f else smooth((f - 0.55f) / 0.45f)
+                return from + (to - from) * k
+            }
+            return when (role) {
+                Role.ORQUESTADOR -> sin(t * 4.0 * PI).toFloat()          // escanea de lado a lado
+                Role.BACKEND -> sin(t * 8.0 * PI).toFloat() * 0.8f       // lectura rápida de código
+                Role.FRONTEND -> sin(t * 3.0 * PI).toFloat()             // mira alrededor creativo
+                Role.PUBLICIDAD -> sin(t * 2.0 * PI).toFloat() * 0.4f
             }
         }
 
-        /** Backend: reposo = luces del servidor que laten despacio en secuencia.
-         *  Trabajando = paquetes de datos que viajan por cada barra. */
-        private fun drawBackend(canvas: Canvas, cx: Float, cy: Float, size: Float, working: Boolean, pulse: Float) {
-            val bw = size * 0.40f
-            val bh = size * 0.09f
-            val gap = size * 0.13f
-            for (i in -1..1) {
-                val row = i + 1
-                val y = cy + i * gap
-                arcRect.set(cx - bw / 2f, y - bh / 2f, cx + bw / 2f, y + bh / 2f)
-                glyphPaint.alpha = 220
-                canvas.drawRoundRect(arcRect, bh / 2f, bh / 2f, glyphPaint)
-                if (working) {
-                    // Paquete que recorre la barra; cada fila va desfasada.
-                    val t = (phase * 2f + row * 0.33f) % 1f
-                    val px = cx - bw / 2f + bh * 0.6f + t * (bw - bh * 1.2f)
-                    fillPaint.color = role.secondaryColor
-                    fillPaint.alpha = (120 + 135 * sin(t * PI).toFloat()).toInt()
-                    canvas.drawRoundRect(px - bh * 0.55f, y - bh * 0.28f, px + bh * 0.55f, y + bh * 0.28f, bh / 3f, bh / 3f, fillPaint)
+        /** 0 = ojos abiertos, 1 = cerrados. Parpadeo natural periódico, a veces doble. */
+        private fun blinkAmount(t: Float, working: Boolean): Float {
+            fun blinkAt(center: Float, width: Float): Float {
+                val d = abs(t - center)
+                return if (d < width) (1f - d / width).coerceIn(0f, 1f) else 0f
+            }
+            var b = blinkAt(0.62f, 0.035f)
+            if (!working) b = max(b, blinkAt(0.68f, 0.03f)) // doble parpadeo en reposo
+            if (working && role == Role.PUBLICIDAD) b = 0f  // ojos bien abiertos, entusiasmada
+            return b
+        }
+
+        private fun drawFace(canvas: Canvas, cx: Float, cy: Float, size: Float, working: Boolean, t: Float, blink: Float, glance: Float) {
+            val dark = Color.parseColor("#10161A")
+            val eyeDx = size * 0.135f
+            val eyeY = cy - size * 0.03f
+            val eyeW = size * 0.075f
+            var eyeH = size * 0.13f
+            var happy = false
+            when (role) {
+                Role.BACKEND -> if (working) eyeH *= 0.55f                       // entrecierra concentrado
+                Role.FRONTEND -> happy = working                                  // ojos felices
+                Role.PUBLICIDAD -> if (working) { eyeH *= 1.2f; eyeW.let { } }    // ojos grandes y brillantes
+                Role.ORQUESTADOR -> Unit
+            }
+            val open = (1f - blink).coerceAtLeast(0.06f)
+            eyePaint.color = dark
+            eyePaint.alpha = 255
+            eyePaint.style = if (happy) Paint.Style.STROKE else Paint.Style.FILL
+            eyePaint.strokeWidth = size * 0.045f
+            eyePaint.strokeCap = Paint.Cap.ROUND
+
+            for (side in intArrayOf(-1, 1)) {
+                val ex = cx + side * eyeDx
+                canvas.save()
+                // Orquestador trabajando: ojos levemente inclinados, concentrado.
+                if (working && role == Role.ORQUESTADOR) canvas.rotate(side * -10f, ex, eyeY)
+                if (happy && blink < 0.5f) {
+                    arcRect.set(ex - eyeW * 1.2f, eyeY - eyeH * 0.45f, ex + eyeW * 1.2f, eyeY + eyeH * 0.55f)
+                    canvas.drawArc(arcRect, 200f, 140f, false, eyePaint)
                 } else {
-                    val local = 0.5f + 0.5f * sin((phase + row * 0.33f) * 2.0 * PI).toFloat()
-                    fillPaint.color = role.secondaryColor
-                    fillPaint.alpha = (90 + local * 150).toInt()
-                    canvas.drawCircle(cx + bw * 0.32f, y, bh * 0.30f, fillPaint)
+                    val hh = eyeH * open / 2f
+                    val ew = if (role == Role.PUBLICIDAD && working) eyeW * 1.2f else eyeW
+                    arcRect.set(ex - ew, eyeY - hh, ex + ew, eyeY + hh)
+                    canvas.drawRoundRect(arcRect, ew, ew, eyePaint)
+                    if (open > 0.5f) {
+                        // Brillo en el ojo.
+                        fillPaint.color = Color.WHITE
+                        fillPaint.alpha = if (role == Role.PUBLICIDAD && working) 240 else 190
+                        canvas.drawCircle(ex + ew * 0.3f + glance * ew * 0.1f, eyeY - hh * 0.4f, ew * 0.32f, fillPaint)
+                    }
                 }
+                canvas.restore()
+            }
+
+            // Cejas sutiles para el orquestador concentrado.
+            if (working && role == Role.ORQUESTADOR) {
+                eyePaint.style = Paint.Style.STROKE
+                eyePaint.strokeWidth = size * 0.035f
+                val by = eyeY - eyeH * 0.95f
+                canvas.drawLine(cx - eyeDx - eyeW * 1.2f, by - size * 0.01f, cx - eyeDx + eyeW * 1.1f, by + size * 0.025f, eyePaint)
+                canvas.drawLine(cx + eyeDx - eyeW * 1.1f, by + size * 0.025f, cx + eyeDx + eyeW * 1.2f, by - size * 0.01f, eyePaint)
+            }
+
+            // Boca: sonrisa suave en reposo; expresiones según rol trabajando.
+            eyePaint.style = Paint.Style.STROKE
+            eyePaint.strokeWidth = size * 0.035f
+            eyePaint.color = dark
+            val my = cy + size * 0.15f
+            val mw = size * 0.09f
+            when {
+                working && role == Role.PUBLICIDAD -> {
+                    // Boca abierta de entusiasmo.
+                    eyePaint.style = Paint.Style.FILL
+                    val o = 0.8f + 0.2f * sin(t * 6.0 * PI).toFloat()
+                    arcRect.set(cx - mw * 0.8f, my - size * 0.03f, cx + mw * 0.8f, my + size * 0.06f * o)
+                    canvas.drawOval(arcRect, eyePaint)
+                }
+                working && role == Role.BACKEND -> {
+                    // Boquita recta concentrada que se mueve apenas.
+                    val dx = sin(t * 8.0 * PI).toFloat() * size * 0.015f
+                    canvas.drawLine(cx - mw * 0.6f + dx, my, cx + mw * 0.6f + dx, my, eyePaint)
+                }
+                working && role == Role.FRONTEND -> {
+                    arcRect.set(cx - mw * 1.2f, my - mw * 0.8f, cx + mw * 1.2f, my + mw * 0.8f)
+                    canvas.drawArc(arcRect, 20f, 140f, false, eyePaint)
+                }
+                else -> {
+                    arcRect.set(cx - mw, my - mw * 0.6f, cx + mw, my + mw * 0.6f)
+                    canvas.drawArc(arcRect, 25f, 130f, false, eyePaint)
+                }
+            }
+            eyePaint.style = Paint.Style.FILL
+        }
+
+        private fun drawRoleAccents(canvas: Canvas, cx: Float, cy: Float, size: Float, t: Float) {
+            when (role) {
+                Role.ORQUESTADOR -> {
+                    // Puntos de pensamiento arriba a la derecha, pulsando en secuencia.
+                    for (k in 0..2) {
+                        val local = (t * 2f - k * 0.18f).mod(1f)
+                        fillPaint.color = Color.WHITE
+                        fillPaint.alpha = (90 + 165 * (0.5f + 0.5f * sin(local * 2.0 * PI).toFloat())).toInt().coerceAtMost(255)
+                        canvas.drawCircle(cx + size * (0.20f + k * 0.08f), cy - size * (0.30f + k * 0.05f), size * (0.022f + k * 0.008f), fillPaint)
+                    }
+                }
+                Role.PUBLICIDAD -> {
+                    // Destellos alrededor.
+                    glyphPaint.color = Color.WHITE
+                    glyphPaint.strokeWidth = size * 0.025f
+                    for (k in 0 until 3) {
+                        val a = -PI * 0.85 + k * PI * 0.35
+                        val tw = 0.5f + 0.5f * sin((t * 3f + k * 0.33f) * 2.0 * PI).toFloat()
+                        val sx = cx + (size * 0.36f) * cos(a).toFloat()
+                        val sy = cy + (size * 0.36f) * sin(a).toFloat()
+                        val l = size * (0.025f + 0.035f * tw)
+                        glyphPaint.alpha = (120 + 135 * tw).toInt()
+                        canvas.drawLine(sx - l, sy, sx + l, sy, glyphPaint)
+                        canvas.drawLine(sx, sy - l, sx, sy + l, glyphPaint)
+                    }
+                }
+                Role.FRONTEND -> {
+                    // Destello pequeño junto a la cara.
+                    val tw = 0.5f + 0.5f * sin(t * 6.0 * PI).toFloat()
+                    glyphPaint.color = Color.WHITE
+                    glyphPaint.strokeWidth = size * 0.025f
+                    glyphPaint.alpha = (100 + 155 * tw).toInt()
+                    val sx = cx + size * 0.27f
+                    val sy = cy - size * 0.24f
+                    val l = size * (0.02f + 0.04f * tw)
+                    canvas.drawLine(sx - l, sy, sx + l, sy, glyphPaint)
+                    canvas.drawLine(sx, sy - l, sx, sy + l, glyphPaint)
+                }
+                Role.BACKEND -> Unit
             }
         }
 
-        /** Frontend: reposo = ventana con cursor que parpadea suave.
-         *  Trabajando = marcos de layout que se reacomodan + cursor que escribe. */
-        private fun drawFrontend(canvas: Canvas, cx: Float, cy: Float, size: Float, working: Boolean, pulse: Float) {
-            val half = size * 0.24f
-            arcRect.set(cx - half, cy - half * 0.85f, cx + half, cy + half * 0.85f)
-            glyphPaint.alpha = 230
-            canvas.drawRoundRect(arcRect, size * 0.05f, size * 0.05f, glyphPaint)
-            val topY = cy - half * 0.35f
-            canvas.drawLine(cx - half, topY, cx + half, topY, glyphPaint)
-            fillPaint.color = role.secondaryColor
-            fillPaint.alpha = 210
-            canvas.drawCircle(cx - half * 0.7f, cy - half * 0.6f, size * 0.028f, fillPaint)
-
-            val splitX = cx - half * 0.25f
-            if (working) {
-                // El divisor lateral se desplaza como si se reacomodara el layout.
-                val shift = sin(phase * 2.0 * PI).toFloat() * half * 0.28f
-                canvas.drawLine(splitX + shift, topY, splitX + shift, cy + half * 0.85f, glyphPaint)
-                // Bloques de contenido que aparecen y desaparecen.
-                fillPaint.color = role.primaryColor
-                for (k in 0..1) {
-                    val t = (phase * 2f + k * 0.5f) % 1f
-                    fillPaint.alpha = (80 + 160 * sin(t * PI).toFloat()).toInt()
-                    val bx = splitX + shift + half * 0.18f
-                    val by = topY + half * (0.25f + k * 0.45f)
-                    canvas.drawRoundRect(bx, by, bx + half * (0.45f + 0.45f * t), by + half * 0.2f, size * 0.02f, size * 0.02f, fillPaint)
-                }
-                // Cursor de escritura parpadeando rápido.
-                if ((phase * 8f).toInt() % 2 == 0) {
-                    fillPaint.color = role.secondaryColor
-                    fillPaint.alpha = 255
-                    canvas.drawRect(cx - half * 0.75f, topY + half * 0.2f, cx - half * 0.68f, topY + half * 0.75f, fillPaint)
-                }
-            } else {
-                canvas.drawLine(splitX, topY, splitX, cy + half * 0.85f, glyphPaint)
-                // Cursor que parpadea lento al respirar.
-                fillPaint.color = role.secondaryColor
-                fillPaint.alpha = (60 + pulse * 195).toInt()
-                canvas.drawRect(cx - half * 0.75f, topY + half * 0.25f, cx - half * 0.68f, topY + half * 0.7f, fillPaint)
-            }
-        }
-
-        /** Publicidad: reposo = estrella que late suave.
-         *  Trabajando = estrella girando con ondas de difusión que se expanden. */
-        private fun drawPublicidad(canvas: Canvas, cx: Float, cy: Float, size: Float, r: Float, working: Boolean, pulse: Float) {
-            if (working) {
-                ringPaint.strokeWidth = (size * 0.035f).coerceAtLeast(1.5f)
-                ringPaint.color = role.secondaryColor
-                for (k in 0..2) {
-                    val t = (phase * 1.5f + k / 3f) % 1f
-                    ringPaint.alpha = ((1f - t) * 220).toInt()
-                    canvas.drawCircle(cx, cy, size * (0.12f + t * 0.33f), ringPaint)
-                }
-                // Destellos radiales que giran.
-                glyphPaint.color = role.secondaryColor
-                for (k in 0 until 8) {
-                    val a = (phase * 2.0 * PI / 2.0) + k * PI / 4.0
-                    val r1 = size * 0.30f
-                    val r2 = size * (0.36f + pulse * 0.04f)
-                    glyphPaint.alpha = if (k % 2 == 0) 230 else 140
-                    canvas.drawLine(
-                        cx + r1 * cos(a).toFloat(), cy + r1 * sin(a).toFloat(),
-                        cx + r2 * cos(a).toFloat(), cy + r2 * sin(a).toFloat(), glyphPaint
-                    )
-                }
-                glyphPaint.color = role.primaryColor
-            }
-            val s = size * (if (working) 0.20f + pulse * 0.03f else 0.21f + pulse * 0.015f)
-            val rot = if (working) phase * (PI / 2.0) else 0.0
-            tmpPath.reset()
-            val pts = floatArrayOf(0f, -1f, 0.32f, -0.32f, 1f, 0f, 0.32f, 0.32f, 0f, 1f, -0.32f, 0.32f, -1f, 0f, -0.32f, -0.32f)
-            for (k in 0 until 8) {
-                val x = pts[k * 2] * s
-                val y = pts[k * 2 + 1] * s
-                val rx = cx + (x * cos(rot) - y * sin(rot)).toFloat()
-                val ry = cy + (x * sin(rot) + y * cos(rot)).toFloat()
-                if (k == 0) tmpPath.moveTo(rx, ry) else tmpPath.lineTo(rx, ry)
-            }
-            tmpPath.close()
-            glyphPaint.alpha = 245
-            canvas.drawPath(tmpPath, glyphPaint)
-            fillPaint.color = role.secondaryColor
-            fillPaint.alpha = 235
-            canvas.drawCircle(cx, cy, size * (0.05f + pulse * 0.02f), fillPaint)
+        private fun smooth(x: Float): Float {
+            val c = x.coerceIn(0f, 1f)
+            return c * c * (3f - 2f * c)
         }
     }
 }

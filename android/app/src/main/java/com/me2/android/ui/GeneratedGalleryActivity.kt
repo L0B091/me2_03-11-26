@@ -48,9 +48,11 @@ class GeneratedGalleryActivity : AppCompatActivity() {
     private fun reload() {
         val items = store.list(userId)
         binding.galleryEmptyText.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-        binding.galleryRecyclerView.adapter = GalleryAdapter(items) { entry ->
-            openFullscreenDialog(entry)
-        }
+        binding.galleryRecyclerView.adapter = GalleryAdapter(
+            items,
+            onClick = { entry -> openFullscreenDialog(entry) },
+            onLongClick = { entry -> confirmDelete(entry, null) }
+        )
     }
 
     private fun openFullscreenDialog(entry: GeneratedImageEntry) {
@@ -71,10 +73,19 @@ class GeneratedGalleryActivity : AppCompatActivity() {
             textSize = 12f
             setPadding(0, (12 * dp).toInt(), 0, (4 * dp).toInt())
         }
+        val deleteView = TextView(this).apply {
+            text = "BORRAR IMAGEN"
+            setTextColor(ContextCompat.getColor(this@GeneratedGalleryActivity, R.color.me2_danger))
+            textSize = 12f
+            setPadding(0, (12 * dp).toInt(), 0, (4 * dp).toInt())
+            isClickable = true
+            isFocusable = true
+        }
         container.addView(imageView)
         container.addView(promptView)
+        container.addView(deleteView)
 
-        AlertDialog.Builder(this)
+        val viewer = AlertDialog.Builder(this)
             .setView(container)
             .setPositiveButton("Pedir variación") { _, _ ->
                 val basePrompt = entry.prompt.ifBlank { "esta imagen" }
@@ -92,11 +103,35 @@ class GeneratedGalleryActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cerrar", null)
             .show()
+        deleteView.setOnClickListener { confirmDelete(entry, viewer) }
+    }
+
+    private fun confirmDelete(entry: GeneratedImageEntry, viewer: AlertDialog?) {
+        AlertDialog.Builder(this)
+            .setTitle("Borrar imagen")
+            .setMessage("¿Querés borrar esta imagen de la galería? No se puede deshacer.")
+            .setPositiveButton("Borrar") { _, _ ->
+                deleteEntry(entry)
+                viewer?.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun deleteEntry(entry: GeneratedImageEntry) {
+        // Si un mensaje del chat todavía muestra esta imagen, se saca de la galería pero se conserva el archivo.
+        val usedInChat = runCatching {
+            com.me2.android.data.LocalMemoryStore(this).conversationUsesImage(userId, entry.localPath)
+        }.getOrDefault(false)
+        store.delete(userId, entry.id, keepFile = usedInChat)
+        reload()
+        Toast.makeText(this, "Imagen borrada", Toast.LENGTH_SHORT).show()
     }
 
     private inner class GalleryAdapter(
         private val items: List<GeneratedImageEntry>,
-        private val onClick: (GeneratedImageEntry) -> Unit
+        private val onClick: (GeneratedImageEntry) -> Unit,
+        private val onLongClick: (GeneratedImageEntry) -> Unit
     ) : RecyclerView.Adapter<GalleryAdapter.VH>() {
 
         private val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
@@ -135,6 +170,7 @@ class GeneratedGalleryActivity : AppCompatActivity() {
             val dateStr = if (entry.timestamp > 0L) fmt.format(Date(entry.timestamp)) else ""
             holder.caption.text = listOf(entry.prompt.ifBlank { "Imagen ME2" }, dateStr).filter { it.isNotBlank() }.joinToString(" · ")
             holder.root.setOnClickListener { onClick(entry) }
+            holder.root.setOnLongClickListener { onLongClick(entry); true }
         }
 
         override fun getItemCount(): Int = items.size

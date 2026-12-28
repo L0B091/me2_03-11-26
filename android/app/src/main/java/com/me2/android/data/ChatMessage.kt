@@ -17,5 +17,10 @@ data class ChatMessage(
     /** Ruta local de imagen adjunta o generada (guardada en filesDir/chat_images/). */
     val imagePath: String? = null,
     /** URL remota opcional de imagen (respaldo si todavía no está descargada localmente). */
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    /** Timestamp del mensaje persistido (0 = no persistido, p. ej. Modo Dev). Sirve para borrar un mensaje puntual. */
+    val timestamp: Long = 0L,
+    /** Si esta burbuja responde/comenta otro mensaje: quién lo escribió ("Vos" / "ME2") y una vista previa. */
+    val quotedAuthor: String? = null,
+    val quotedText: String? = null
 )

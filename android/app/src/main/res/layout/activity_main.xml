@@ -151,6 +151,64 @@
                 android:textSize="10sp"
                 android:visibility="gone" />
 
+            <!-- Respuesta/comentario a un mensaje (long-press → Comentar / Responder). -->
+            <LinearLayout
+                android:id="@+id/replyQuoteBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_widget_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="4dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="32dp"
+                    android:background="@color/me2_danger" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/replyQuoteAuthor"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/me2_danger"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/replyQuotePreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:textColor="@color/me2_text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/replyQuoteCancel"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Cancelar respuesta"
+                    android:gravity="center"
+                    android:text="×"
+                    android:textColor="@color/me2_text_primary"
+                    android:textSize="20sp" />
+            </LinearLayout>
+
             <!-- Tira de imagen pendiente + 3 atajos rápidos antes de enviar -->
             <LinearLayout
                 android:id="@+id/pendingImageBar"
@@ -275,8 +333,7 @@
                     android:background="@android:color/transparent"
                     android:contentDescription="Adjuntar imagen"
                     android:padding="6dp"
-                    android:src="@drawable/ic_attach_plus"
-                    app:tint="@color/me2_danger" />
+                    android:src="@drawable/ic_attach_plus" />
 
                 <EditText
                     android:id="@+id/messageInput"

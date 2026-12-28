@@ -28,7 +28,9 @@ class ChatAdapter(
     /** Carga una imagen (ruta local o URL) en el ImageView inline de la burbuja. */
     private val imageLoader: ((pathOrUrl: String, target: ImageView) -> Unit)? = null,
     /** Al tocar una imagen inline, abre vista previa a pantalla completa. */
-    private val onImageClick: ((pathOrUrl: String) -> Unit)? = null
+    private val onImageClick: ((pathOrUrl: String) -> Unit)? = null,
+    /** Long-press sobre una burbuja: abre el menú Comentar / Responder · Copiar · Borrar. */
+    private val onMessageLongPress: ((message: ChatMessage) -> Unit)? = null
 ) : RecyclerView.Adapter<ChatAdapter.ChatViewHolder>() {
     private val items = mutableListOf<ChatMessage>()
     /** Mensajes ya animados (no se re-animan al hacer scroll; solo al tocarlos). */
@@ -49,7 +51,7 @@ class ChatAdapter(
             parent,
             false
         )
-        return ChatViewHolder(binding, gifLoader, imageLoader, onImageClick, expandedTraces)
+        return ChatViewHolder(binding, gifLoader, imageLoader, onImageClick, expandedTraces, onMessageLongPress)
     }
 
     override fun onBindViewHolder(holder: ChatViewHolder, position: Int) {
@@ -72,7 +74,8 @@ class ChatAdapter(
         private val gifLoader: ((String, ImageView) -> Unit)? = null,
         private val imageLoader: ((String, ImageView) -> Unit)? = null,
         private val onImageClick: ((String) -> Unit)? = null,
-        private val expandedTraces: MutableSet<String> = mutableSetOf()
+        private val expandedTraces: MutableSet<String> = mutableSetOf(),
+        private val onMessageLongPress: ((ChatMessage) -> Unit)? = null
     ) : RecyclerView.ViewHolder(binding.root) {
         private val typewriterHandler = Handler(Looper.getMainLooper())
         private var typewriterRunnable: Runnable? = null
@@ -81,6 +84,21 @@ class ChatAdapter(
 
         fun bind(message: ChatMessage, key: String, animate: Boolean = false) {
             stopTypewriter()
+            val longPress = onMessageLongPress
+            if (longPress != null) {
+                val listener = View.OnLongClickListener { longPress(message); true }
+                binding.root.setOnLongClickListener(listener)
+                binding.messageContainer.setOnLongClickListener(listener)
+                binding.messageText.setOnLongClickListener(listener)
+                binding.imageAttachmentView.setOnLongClickListener(if (message.imagePath != null || message.imageUrl != null) listener else null)
+                binding.gifView.setOnLongClickListener(if (message.gifUrl != null) listener else null)
+            }
+            val quoted = message.quotedText?.takeIf { it.isNotBlank() }
+            binding.quoteContainer.visibility = if (quoted == null) View.GONE else View.VISIBLE
+            if (quoted != null) {
+                binding.quoteAuthor.text = message.quotedAuthor?.takeIf { it.isNotBlank() } ?: "Mensaje"
+                binding.quoteText.text = quoted
+            }
             binding.messageText.autoLinkMask = Linkify.WEB_URLS
             binding.messageText.linksClickable = true
             val reaction = ChatMediaRouting.reactionFor(message.fromMe2, message.reaction)

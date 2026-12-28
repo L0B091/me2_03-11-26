@@ -49,10 +49,16 @@ class GeneratedGalleryStore(context: Context) {
         return incoming.size
     }
 
-    fun delete(userId: String, id: String) {
+    /**
+     * Quita la imagen de la galería guardada. Borra también el archivo local salvo que [keepFile] sea true
+     * (p. ej. si un mensaje del chat todavía la muestra).
+     */
+    fun delete(userId: String, id: String, keepFile: Boolean = false): GeneratedImageEntry? {
         val current = read(userId)
-        current.firstOrNull { it.id == id }?.let { runCatching { File(it.localPath).delete() } }
+        val target = current.firstOrNull { it.id == id }
+        if (!keepFile) target?.let { runCatching { File(it.localPath).delete() } }
         write(userId, current.filterNot { it.id == id })
+        return target
     }
 
     private fun read(userId: String): List<GeneratedImageEntry> {

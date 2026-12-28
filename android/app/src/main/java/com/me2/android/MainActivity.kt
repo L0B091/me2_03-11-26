@@ -40,9 +40,11 @@ import android.widget.ImageView
 import java.nio.ByteBuffer
 import com.me2.android.ui.ChatMediaRouting
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.me2.android.config.ApiConfig
+import com.me2.android.data.withQuotePrefix
 import com.me2.android.data.ChatMessage
 import com.me2.android.data.LocalMemoryStore
 import com.me2.android.data.UserIdMigration
@@ -672,14 +674,17 @@ class MainActivity : AppCompatActivity() {
         chatAdapter = ChatAdapter(
             gifLoader = ::loadChatGif,
             imageLoader = ::loadChatImage,
-            onImageClick = ::openImagePreviewDialog
+            onImageClick = ::openImagePreviewDialog,
+            onMessageLongPress = ::showMessageActions
         )
         binding.chatRecyclerView.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
         }
         binding.chatRecyclerView.adapter = chatAdapter
+        setupChatAutoScroll()
         binding.sendButton.setOnClickListener { sendMessage() }
         binding.attachImageButton.setOnClickListener { chatImagePicker.launch("image/*") }
+        binding.replyQuoteCancel.setOnClickListener { clearReplyQuote() }
         binding.pendingImageRemoveButton.setOnClickListener { clearPendingImage() }
         binding.chipExplainError.setOnClickListener { sendWithQuickChip("Explicame este error") }
         binding.chipToCode.setOnClickListener { sendWithQuickChip("Convertilo en código") }
@@ -845,8 +850,8 @@ class MainActivity : AppCompatActivity() {
         val intro = localMemoryStore.load(currentSession.id).characterName
             ?.let { "Hola. Podés llamarme $it." }
             ?: "Hola. Estoy lista para acompañarte."
-        fullConversation += ChatMessage(intro, true)
         localMemoryStore.appendAssistantMessage(currentSession.id, intro)
+        fullConversation += ChatMessage(intro, true, timestamp = localMemoryStore.lastConversationTimestamp(currentSession.id))
         visibleConversation += fullConversation
         renderConversation()
     }
@@ -880,7 +885,10 @@ class MainActivity : AppCompatActivity() {
                 fromMe2 = isMe2,
                 reaction = if (isMe2) null else entry.reaction,
                 gifUrl = if (isMe2) entry.gifUrl else null,
-                imagePath = entry.imagePath
+                imagePath = entry.imagePath,
+                timestamp = entry.timestamp,
+                quotedAuthor = entry.quotedAuthor,
+                quotedText = entry.quotedText
             )
             fullConversation += message
             if (entry.timestamp > memory.hiddenConversationThrough) visibleConversation += message
@@ -903,6 +911,87 @@ class MainActivity : AppCompatActivity() {
         sendMessage()
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Long-press sobre una burbuja: Comentar / Responder · Copiar · Borrar.
+    // ---------------------------------------------------------------------------------------------
+
+    private var pendingReply: ChatMessage? = null
+
+    private fun quotePreviewOf(message: ChatMessage): String {
+        val text = message.text.replace(Regex("\\s+"), " ").trim()
+        if (text.isNotEmpty()) return text.take(140)
+        if (!message.imagePath.isNullOrBlank() || !message.imageUrl.isNullOrBlank()) return "[Imagen]"
+        if (!message.gifUrl.isNullOrBlank()) return "[GIF]"
+        return "[Mensaje]"
+    }
+
+    private fun showMessageActions(message: ChatMessage) {
+        val options = arrayOf("Comentar / Responder", "Copiar", "Borrar")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startReplyQuote(message)
+                    1 -> copyMessageText(message)
+                    2 -> confirmDeleteMessage(message)
+                }
+            }
+            .show()
+    }
+
+    private fun startReplyQuote(message: ChatMessage) {
+        pendingReply = message
+        binding.replyQuoteAuthor.text = "Respondiendo a " + if (message.fromMe2) "ME2" else "vos"
+        binding.replyQuotePreview.text = quotePreviewOf(message)
+        binding.replyQuoteBar.visibility = View.VISIBLE
+        binding.messageInput.requestFocus()
+    }
+
+    private fun clearReplyQuote() {
+        pendingReply = null
+        if (::binding.isInitialized) binding.replyQuoteBar.visibility = View.GONE
+    }
+
+    private fun copyMessageText(message: ChatMessage) {
+        val text = message.text.ifBlank { quotePreviewOf(message) }
+        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ME2", text))
+        Toast.makeText(this, "Mensaje copiado", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmDeleteMessage(message: ChatMessage) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Borrar mensaje")
+            .setMessage("¿Querés borrar este mensaje? No se puede deshacer.")
+            .setPositiveButton("Borrar") { _, _ -> deleteMessage(message) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun deleteMessage(message: ChatMessage) {
+        if (pendingReply === message) clearReplyQuote()
+        val isDev = devConversation.any { it === message }
+        visibleConversation.removeAll { it === message }
+        devConversation.removeAll { it === message }
+        fullConversation.removeAll { it === message }
+        var imagePath = message.imagePath
+        if (!isDev && message.timestamp > 0L) {
+            val removed = runCatching { localMemoryStore.deleteConversationMessage(currentSession.id, message.timestamp) }.getOrNull()
+            if (imagePath.isNullOrBlank()) imagePath = removed?.imagePath
+        }
+        // Borra el archivo local de la imagen solo si ningún otro mensaje ni la galería lo siguen usando.
+        if (!imagePath.isNullOrBlank()) {
+            val path = imagePath
+            val usedInChat = fullConversation.any { it.imagePath == path } ||
+                runCatching { localMemoryStore.conversationUsesImage(currentSession.id, path) }.getOrDefault(false)
+            val usedInGallery = runCatching {
+                com.me2.android.data.GeneratedGalleryStore(this).listAllForBackup(currentSession.id).any { it.localPath == path }
+            }.getOrDefault(false)
+            if (!usedInChat && !usedInGallery) runCatching { java.io.File(path).delete() }
+        }
+        renderConversation()
+        Toast.makeText(this, "Mensaje borrado", Toast.LENGTH_SHORT).show()
+    }
+
     private fun sendMessage() {
         if (!binding.messageInput.isEnabled) return
         val attached = pendingChatImage
@@ -911,6 +1000,7 @@ class MainActivity : AppCompatActivity() {
         if (content.isEmpty()) return
         hideKeyboardAfterSend()
         if (devModeActive()) {
+            clearReplyQuote()
             clearPendingImage()
             sendDevMessage(content)
             return
@@ -919,10 +1009,27 @@ class MainActivity : AppCompatActivity() {
         val initiative = initiativeStore.activeContext(currentSession.id)
 
         val visibleUserText = content.uppercase(Locale.getDefault())
-        val userMessage = ChatMessage(visibleUserText, false, imagePath = attached?.localPath)
+        val reply = pendingReply
+        val quotedAuthor = reply?.let { if (it.fromMe2) "ME2" else "Vos" }
+        val quotedText = reply?.let { quotePreviewOf(it) }
+        localMemoryStore.appendUserMessage(
+            currentSession.id, content, imagePath = attached?.localPath,
+            quotedAuthor = quotedAuthor, quotedText = quotedText
+        )
+        val userMessage = ChatMessage(
+            visibleUserText, false, imagePath = attached?.localPath,
+            timestamp = localMemoryStore.lastConversationTimestamp(currentSession.id),
+            quotedAuthor = quotedAuthor.takeIf { quotedText != null },
+            quotedText = quotedText
+        )
         fullConversation += userMessage
         visibleConversation += userMessage
-        localMemoryStore.appendUserMessage(currentSession.id, content, imagePath = attached?.localPath)
+        clearReplyQuote()
+        val backendContent = if (quotedText != null) {
+            com.me2.android.data.LocalConversationEntry(
+                role = "user", text = content, timestamp = 0L, quotedAuthor = quotedAuthor, quotedText = quotedText
+            ).withQuotePrefix().text
+        } else content
         clearPendingImage()
         initiativeStore.observeInteraction(currentSession.id)
         initiativeScheduler.cancelPostSilenceEval()
@@ -935,8 +1042,8 @@ class MainActivity : AppCompatActivity() {
         // Sin red no hay "pensando": el contenedor queda en el pool neutral/escribiendo (replyOffline).
         stopAwaitingUser()
         if (backendClient.isOnline(this)) playAvatarRequest(MediaRequest(MediaCategoria.CONVERSACION, "PENSANDO"))
-        renderConversation()
-        dispatchChat(content, initiative, alarmaRespondida, attached)
+        renderConversation(forceBottom = true)
+        dispatchChat(backendContent, initiative, alarmaRespondida, attached)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1071,7 +1178,7 @@ class MainActivity : AppCompatActivity() {
         binding.messageInput.text?.clear()
         stopAwaitingUser()
         playAvatarRequest(MediaRequest(MediaCategoria.CONVERSACION, "PENSANDO"))
-        renderConversation()
+        renderConversation(forceBottom = true)
 
         val settings = devSettings
         val url = settings.baseUrl
@@ -1115,12 +1222,71 @@ class MainActivity : AppCompatActivity() {
         renderConversation()
     }
 
-    private fun renderConversation() {
-        chatAdapter.submitList(visibleConversation.toList())
-        binding.chatRecyclerView.post {
-            if (chatAdapter.itemCount > 0) {
-                binding.chatRecyclerView.scrollToPosition(chatAdapter.itemCount - 1)
+    /** true mientras el usuario está mirando el final del chat (o muy cerca): solo entonces se auto-scrollea. */
+    private var chatPinnedToBottom = true
+    private var lastRenderedCount = 0
+
+    private fun isChatNearBottom(): Boolean {
+        val rv = binding.chatRecyclerView
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return true
+        val count = chatAdapter.itemCount
+        if (count == 0) return true
+        val last = lm.findLastVisibleItemPosition()
+        if (last == RecyclerView.NO_POSITION) return true
+        if (last < count - 1) return false
+        val lastView = lm.findViewByPosition(last) ?: return true
+        // Cerca del final si el borde inferior del último mensaje está a menos de ~96dp del fondo visible.
+        val slack = (96 * resources.displayMetrics.density).toInt()
+        return lastView.bottom <= rv.height - rv.paddingBottom + slack
+    }
+
+    private fun setupChatAutoScroll() {
+        val rv = binding.chatRecyclerView
+        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) chatPinnedToBottom = isChatNearBottom()
             }
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                // Al subir leyendo historial se suelta el anclaje; al volver abajo se recupera.
+                if (dy < 0) chatPinnedToBottom = false else if (dy > 0 && isChatNearBottom()) chatPinnedToBottom = true
+            }
+        })
+        // Teclado abre/cierra (adjustResize) o cambia el alto visible: si estaba abajo, seguir abajo.
+        rv.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if ((bottom - top) != (oldBottom - oldTop) && chatPinnedToBottom) scrollChatToBottom(smooth = false)
+        }
+    }
+
+    private fun scrollChatToBottom(smooth: Boolean) {
+        val rv = binding.chatRecyclerView
+        rv.post {
+            val count = chatAdapter.itemCount
+            if (count <= 0) return@post
+            if (smooth) rv.smoothScrollToPosition(count - 1) else rv.scrollToPosition(count - 1)
+            // Asegura que se vea el final del último mensaje aunque sea alto (imagen, traza).
+            rv.post {
+                val lm = rv.layoutManager as? LinearLayoutManager ?: return@post
+                val v = lm.findViewByPosition(count - 1) ?: return@post
+                val overflow = v.bottom - (rv.height - rv.paddingBottom)
+                if (overflow > 0) rv.scrollBy(0, overflow)
+            }
+        }
+    }
+
+    /**
+     * Redibuja el chat. [forceBottom] = true cuando el usuario envía o al cargar el chat.
+     * Si llegan mensajes nuevos y el usuario estaba leyendo historial (lejos del final), no se lo arrastra abajo.
+     */
+    private fun renderConversation(forceBottom: Boolean = false) {
+        val previousCount = lastRenderedCount
+        val wasNearBottom = chatPinnedToBottom || isChatNearBottom()
+        chatAdapter.submitList(visibleConversation.toList())
+        val newCount = chatAdapter.itemCount
+        lastRenderedCount = newCount
+        val grew = newCount > previousCount
+        if (forceBottom || previousCount == 0 || !grew || wasNearBottom) {
+            if (forceBottom) chatPinnedToBottom = true
+            scrollChatToBottom(smooth = grew && previousCount > 0 && !forceBottom)
         }
     }
 
@@ -1429,10 +1595,13 @@ class MainActivity : AppCompatActivity() {
         trace: List<com.me2.android.projects.AgentTraceStep> = emptyList()
     ) {
         // Typewriter lo re-dispara el adapter en bind/tap para cualquier burbuja ME2.
-        val me2Reply = ChatMessage(reply, true, animateTypewriter = true, trace = trace)
+        localMemoryStore.appendAssistantMessage(currentSession.id, reply)
+        val me2Reply = ChatMessage(
+            reply, true, animateTypewriter = true, trace = trace,
+            timestamp = localMemoryStore.lastConversationTimestamp(currentSession.id)
+        )
         fullConversation += me2Reply
         visibleConversation += me2Reply
-        localMemoryStore.appendAssistantMessage(currentSession.id, reply)
         if (applyAvatar) applyAssistantAvatarState(state, detail, cue)
         renderConversation()
     }
@@ -1465,8 +1634,9 @@ class MainActivity : AppCompatActivity() {
                 val localPath = runCatching { com.me2.android.data.ChatImageHelper.saveIncomingImage(this, bytes, mime) }.getOrNull() ?: return@thread
                 runCatching { com.me2.android.data.GeneratedGalleryStore(this).add(userId, localPath, prompt, imgUrl) }
                 runCatching { localMemoryStore.appendAssistantMessage(userId, "", imagePath = localPath) }
+                val imgTs = runCatching { localMemoryStore.lastConversationTimestamp(userId) }.getOrDefault(0L)
                 runOnUiThread {
-                    val imgBubble = ChatMessage("", true, imagePath = localPath, imageUrl = imgUrl)
+                    val imgBubble = ChatMessage("", true, imagePath = localPath, imageUrl = imgUrl, timestamp = imgTs)
                     fullConversation += imgBubble
                     visibleConversation += imgBubble
                     renderConversation()
@@ -1479,10 +1649,10 @@ class MainActivity : AppCompatActivity() {
         val orchestratorGif = ChatMediaRouting.chatGifUrl(result.gifUrl, result.gifCategoria, adultUnlocked)
         val finalGif = legacyGif ?: orchestratorGif
         if (finalGif != null) {
-            val gifBubble = ChatMessage("", true, gifUrl = finalGif)
+            runCatching { localMemoryStore.appendAssistantMessage(currentSession.id, "", gifUrl = finalGif) }
+            val gifBubble = ChatMessage("", true, gifUrl = finalGif, timestamp = localMemoryStore.lastConversationTimestamp(currentSession.id))
             fullConversation += gifBubble
             visibleConversation += gifBubble
-            runCatching { localMemoryStore.appendAssistantMessage(currentSession.id, "", gifUrl = finalGif) }
         }
         renderConversation()
     }

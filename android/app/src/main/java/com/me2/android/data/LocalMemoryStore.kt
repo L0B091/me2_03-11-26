@@ -17,7 +17,10 @@ data class LocalConversationEntry(
     /** Ruta local de imagen adjunta/generada (filesDir/chat_images/). */
     val imagePath: String? = null,
     /** URL de GIF animado enviado por el avatar. */
-    val gifUrl: String? = null
+    val gifUrl: String? = null,
+    /** Respuesta/comentario: autor ("Vos" / "ME2") y vista previa del mensaje citado. */
+    val quotedAuthor: String? = null,
+    val quotedText: String? = null
 )
 
 data class LocalMemoryNote(
@@ -106,6 +109,7 @@ data class LocalMe2Memory(
                     if (entry.pending) put("pendiente", true)
                     entry.imagePath?.let { put("imagePath", it) }
                     entry.gifUrl?.let { put("gifUrl", it) }
+                    entry.quotedText?.let { put("quotedText", it); entry.quotedAuthor?.let { a -> put("quotedAuthor", a) } }
                 })
             }
         })
@@ -147,7 +151,8 @@ data class LocalMe2Memory(
         val out = ArrayDeque<LocalConversationEntry>()
         var total = 0
         for (entry in conversation.takeLast(maxMessages).asReversed()) {
-            val text = if (entry.text.length > maxCharsPerMessage) entry.text.take(maxCharsPerMessage) + "…" else entry.text
+            val withQuote = entry.withQuotePrefix()
+            val text = if (withQuote.text.length > maxCharsPerMessage) withQuote.text.take(maxCharsPerMessage) + "…" else withQuote.text
             if (out.isNotEmpty() && total + text.length > maxChars) break
             out.addFirst(if (text === entry.text) entry else entry.copy(text = text))
             total += text.length
@@ -248,7 +253,9 @@ data class LocalMe2Memory(
                     reaction = item.optString("reaction").takeIf { it.isNotBlank() },
                     pending = item.optBoolean("pendiente", false),
                     imagePath = item.optString("imagePath").takeIf { it.isNotBlank() },
-                    gifUrl = item.optString("gifUrl").takeIf { it.isNotBlank() }
+                    gifUrl = item.optString("gifUrl").takeIf { it.isNotBlank() },
+                    quotedAuthor = item.optString("quotedAuthor").takeIf { it.isNotBlank() },
+                    quotedText = item.optString("quotedText").takeIf { it.isNotBlank() }
                 )
             }
             return result
@@ -372,7 +379,7 @@ class LocalMemoryStore(context: Context) {
             memory.premiumLocalJson().length() == 0
     }
 
-    fun appendUserMessage(userId: String, rawText: String, imagePath: String? = null) {
+    fun appendUserMessage(userId: String, rawText: String, imagePath: String? = null, quotedAuthor: String? = null, quotedText: String? = null) {
         val memory = load(userId)
         val text = rawText.trim()
         if (text.isEmpty() && imagePath.isNullOrBlank()) return
@@ -380,7 +387,8 @@ class LocalMemoryStore(context: Context) {
         val focus = if (text.isNotEmpty()) inferFocus(text) else memory.shortTermFocus
         val updated = memory.copy(
             characterName = characterName,
-            conversation = (memory.conversation + LocalConversationEntry("user", text, nextMessageTime(memory), imagePath = imagePath))
+            conversation = (memory.conversation + LocalConversationEntry("user", text, nextMessageTime(memory), imagePath = imagePath,
+                quotedAuthor = quotedAuthor?.takeIf { !quotedText.isNullOrBlank() }, quotedText = quotedText?.takeIf { it.isNotBlank() }))
                 .takeLast(200)
                 .toMutableList(),
             shortTermFocus = focus,
@@ -480,6 +488,40 @@ class LocalMemoryStore(context: Context) {
         conv[idx] = conv[idx].copy(reaction = emoji)
         save(memory.copy(conversation = conv))
     }
+
+    /** Timestamp del último mensaje guardado (para vincular la burbuja en pantalla con lo persistido). */
+    fun lastConversationTimestamp(userId: String): Long = load(userId).conversation.lastOrNull()?.timestamp ?: 0L
+
+    /**
+     * Borra un mensaje puntual del historial persistido (Room cifrado + respaldo cifrado MainChatStore).
+     * Devuelve la entrada borrada, o null si no existía.
+     */
+    fun deleteConversationMessage(userId: String, timestamp: Long): LocalConversationEntry? {
+        if (timestamp <= 0L) return null
+        val memory = load(userId)
+        val target = memory.conversation.firstOrNull { it.timestamp == timestamp } ?: return null
+        val remaining = memory.conversation.filterNot { it.timestamp == timestamp }.toMutableList()
+        val updated = memory.copy(conversation = remaining).withUpdatedTimestamp()
+        runCatching {
+            val encrypted = localVault.encrypt(updated.toJson().toString())
+            dao.upsert(
+                Me2MemoryRecordEntity(
+                    userId = updated.userId,
+                    payloadBase64 = encrypted.payloadBase64,
+                    ivBase64 = encrypted.ivBase64,
+                    schemaVersion = updated.version,
+                    updatedAt = updated.updatedAt
+                )
+            )
+        }
+        // El respaldo se reescribe siempre (también vacío): si no, load() podría revivir el mensaje borrado.
+        runCatching { mainChat.save(updated.userId, remaining, updated.hiddenConversationThrough) }
+        return target
+    }
+
+    /** true si algún mensaje guardado todavía usa esa imagen local. */
+    fun conversationUsesImage(userId: String, path: String): Boolean =
+        load(userId).conversation.any { it.imagePath == path }
 
     fun appendAssistantMessage(userId: String, rawText: String, imagePath: String? = null, gifUrl: String? = null) {
         val memory = load(userId)
@@ -674,4 +716,12 @@ class LocalMemoryStore(context: Context) {
         val PREMIUM_MODULES = setOf("fiscal", "proyectos")
         private const val CHARACTER_NAME_PROMPT = "¿Qué nombre o nickname querés que tenga?"
     }
+}
+
+/** Texto con el prefijo de cita para que el modelo sepa a qué mensaje se responde. */
+fun LocalConversationEntry.withQuotePrefix(): LocalConversationEntry {
+    val q = quotedText?.trim()?.takeIf { it.isNotBlank() } ?: return this
+    val who = quotedAuthor?.takeIf { it.isNotBlank() }?.let { "$it: " }.orEmpty()
+    val snippet = (who + q).replace('"', '\'')
+    return copy(text = "[En respuesta a \"$snippet\"]\n" + text, quotedText = null, quotedAuthor = null)
 }
