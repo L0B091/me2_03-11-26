@@ -102,11 +102,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_CHECKOUT_STARTED = "checkout_started_at"
         private const val KEY_CHECKOUT_BASELINE = "checkout_premium_baseline"
         private const val AVATAR_VOLUME = 1f
-        /**
-         * Reproductor de video del avatar (ExoPlayer). Apagado a pedido de Emanuel mientras rehace la galería con ComfyUI.
-         * Para volver a activarlo: poner true y recompilar. No se borra ningún video ni asset.
-         */
-        private const val ENABLE_VIDEO_PLAYER = false
+        /** Reproductor de video del avatar (ExoPlayer) con la galería v4. El interruptor de la bitácora lo prende o apaga. */
+        private const val ENABLE_VIDEO_PLAYER = true
         /** Post-presentation wait before silence check-in (product: ~45–60s). */
         private const val POST_PRESENTATION_SILENCE_MS = 50_000L
     }
@@ -529,11 +526,15 @@ class MainActivity : AppCompatActivity() {
             val library = mediaLibrary
             lifecycleScope.launch(Dispatchers.IO) { runCatching { library.refrescar() } }
         }
-        if (!presentationSequenceActive) {
+        if (!presentationSequenceActive && sessionStorage.isAvatarVideoEnabled()) {
             runCatching { restoreAvatarPresence(forceReload = currentAvatarClipId == null) }
         }
-        player?.playWhenReady = true
-        player?.volume = 1f
+        if (sessionStorage.isAvatarVideoEnabled()) {
+            player?.playWhenReady = true
+            player?.volume = 1f
+        } else {
+            player?.playWhenReady = false
+        }
         if (::currentSession.isInitialized) refreshDeviceLocation()
         // Checkout de Mercado Pago abierto y el usuario volvió (aunque haya cerrado el navegador a mano): refresca Premium.
         runCatching { maybeRefreshAfterCheckout() }.onFailure { Log.e(TAG, "refresco post-checkout", it) }
@@ -711,6 +712,37 @@ class MainActivity : AppCompatActivity() {
         imm?.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
+
+    /**
+     * Interruptor AVATAR EN VIDEO. Apagado: pausa el reproductor y oculta solo la superficie interna.
+     * El contenedor redondeado sigue visible, con el mismo tamaño y la misma posición.
+     */
+    private fun aplicarAvatarVideoEnabled(enabled: Boolean) {
+        if (!::binding.isInitialized) return
+        binding.videoContainer.visibility = View.VISIBLE
+        if (!enabled) {
+            runCatching { player?.playWhenReady = false }
+            runCatching { player?.pause() }
+            runCatching { player?.stop() }
+            binding.playerView.visibility = View.INVISIBLE
+            binding.crossfadeOverlay.visibility = View.GONE
+            if (presentationSequenceActive) {
+                presentationSequenceActive = false
+                markPresentationSeen()
+                setChatInputEnabled(true)
+            }
+            return
+        }
+        binding.playerView.visibility = View.VISIBLE
+        if (player == null) {
+            runCatching { setupVideo() }.onFailure { Log.e(TAG, "setupVideo failed", it) }
+        } else {
+            player?.playWhenReady = true
+            player?.volume = 1f
+            runCatching { fallbackToLoopNeutral(forceReload = true, resetStateLabel = currentAvatarClipId == null) }
+        }
+    }
+
     private fun setupBitacora(session: UserSession) {
         renderBitacoraTexts(session)
         binding.homeWidgetSwitch.setOnCheckedChangeListener(null)
@@ -723,6 +755,13 @@ class MainActivity : AppCompatActivity() {
                 if (checked) getString(R.string.home_widget_on) else getString(R.string.home_widget_off),
                 Toast.LENGTH_SHORT
             ).show()
+        }
+
+        binding.avatarVideoSwitch.setOnCheckedChangeListener(null)
+        binding.avatarVideoSwitch.isChecked = sessionStorage.isAvatarVideoEnabled()
+        binding.avatarVideoSwitch.setOnCheckedChangeListener { _, checked ->
+            sessionStorage.setAvatarVideoEnabled(checked)
+            aplicarAvatarVideoEnabled(checked)
         }
 
         binding.projectsButton.setOnClickListener {
@@ -768,13 +807,16 @@ class MainActivity : AppCompatActivity() {
 
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
     private fun setupVideo() {
-        if (!ENABLE_VIDEO_PLAYER) {
-            // Sin reproductor: se oculta la superficie de video y queda el fondo oscuro del panel.
-            binding.playerView.visibility = View.GONE
+        if (!ENABLE_VIDEO_PLAYER || !sessionStorage.isAvatarVideoEnabled()) {
+            // Video apagado: solo se oculta la superficie interna. El contenedor redondeado queda igual, mismo tamaño y lugar.
+            binding.videoContainer.visibility = View.VISIBLE
+            binding.playerView.visibility = View.INVISIBLE
             binding.crossfadeOverlay.visibility = View.GONE
             player = null
             return
         }
+        binding.videoContainer.visibility = View.VISIBLE
+        binding.playerView.visibility = View.VISIBLE
         if (!::binding.isInitialized) return
         runCatching {
             val builder = ExoPlayer.Builder(this)
@@ -2034,6 +2076,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreAvatarPresence(forceReload: Boolean = false) {
         if (presentationSequenceActive) return
+        if (!sessionStorage.isAvatarVideoEnabled()) return
         if (player == null) {
             setupVideo()
             return

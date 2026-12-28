@@ -548,6 +548,57 @@
                 android:textSize="10sp" />
         </LinearLayout>
 
+        <!-- AVATAR EN VIDEO: apaga solo el video; el contenedor redondeado no se oculta ni cambia de tamaño. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_widget_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:text="@string/avatar_video_section"
+                android:textAllCaps="true"
+                android:textColor="@color/me2_accent"
+                android:textSize="10sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:letterSpacing="0.1"
+                    android:text="@string/avatar_video_switch_label"
+                    android:textAllCaps="true"
+                    android:textColor="@color/me2_text_secondary"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/avatarVideoSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:letterSpacing="0.04"
+                android:text="@string/avatar_video_hint"
+                android:textColor="@color/me2_text_muted"
+                android:textSize="10sp" />
+        </LinearLayout>
+
 
         <!-- PROYECTOS: abre la sección Proyectos (lista + nuevo proyecto + GitHub del usuario). -->
         <TextView

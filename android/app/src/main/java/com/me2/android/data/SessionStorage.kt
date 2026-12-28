@@ -85,6 +85,13 @@ class SessionStorage(context: Context) {
 
     fun isHomeWidgetEnabled(): Boolean = preferences.getBoolean(KEY_HOME_WIDGET, false)
 
+    /** Video del avatar en el contenedor redondeado. Por defecto encendido; solo apaga el video, no el contenedor. */
+    fun setAvatarVideoEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_AVATAR_VIDEO, enabled).apply()
+    }
+
+    fun isAvatarVideoEnabled(): Boolean = preferences.getBoolean(KEY_AVATAR_VIDEO, true)
+
 
     fun setPresentationIntroCompleted(completed: Boolean) {
         // commit(): el "ya vio la presentación" debe estar en disco aunque el proceso muera enseguida.
@@ -112,6 +119,7 @@ class SessionStorage(context: Context) {
         private const val KEY_PREMIUM_UNTIL = "premium_until"
         private const val KEY_USAGE_MINUTES = "usage_minutes"
         private const val KEY_HOME_WIDGET = "home_widget_enabled"
+        private const val KEY_AVATAR_VIDEO = "avatar_video_enabled"
         private const val KEY_LAST_TEMP = "last_known_temp"
         private const val KEY_PRESENTATION_INTRO = "presentation_intro_completed"
     }
