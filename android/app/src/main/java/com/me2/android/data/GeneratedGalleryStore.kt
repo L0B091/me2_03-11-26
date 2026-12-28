@@ -37,6 +37,18 @@ class GeneratedGalleryStore(context: Context) {
         return entry
     }
 
+    fun listAllForBackup(userId: String): List<GeneratedImageEntry> = read(userId)
+
+    fun mergeFromBackup(userId: String, incoming: List<GeneratedImageEntry>): Int {
+        if (incoming.isEmpty()) return 0
+        val merged = (read(userId) + incoming)
+            .distinctBy { it.id }
+            .sortedBy { it.timestamp }
+            .takeLast(MAX_ITEMS)
+        write(userId, merged)
+        return incoming.size
+    }
+
     fun delete(userId: String, id: String) {
         val current = read(userId)
         current.firstOrNull { it.id == id }?.let { runCatching { File(it.localPath).delete() } }

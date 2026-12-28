@@ -68,6 +68,16 @@ class ProjectReportsStore(context: Context) {
         return arr
     }
 
+    fun mergeFromBackup(userId: String, incoming: List<ProjectMainReport>): Int {
+        if (incoming.isEmpty()) return 0
+        val merged = (list(userId) + incoming)
+            .distinctBy { it.id }
+            .sortedBy { it.createdAt }
+            .takeLast(15)
+        save(userId, merged)
+        return incoming.size
+    }
+
     fun markDelivered(userId: String, ids: Collection<String>) {
         if (ids.isEmpty()) return
         val set = ids.toSet()

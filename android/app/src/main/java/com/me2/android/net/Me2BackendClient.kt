@@ -472,6 +472,159 @@ class Me2BackendClient internal constructor(baseUrlOverride: String?) {
         }
     }
 
+    data class ActionsWorkflowInfo(val id: Long, val name: String, val path: String, val state: String)
+    data class ActionsRunInfo(
+        val id: Long,
+        val name: String,
+        val status: String,
+        val conclusion: String?,
+        val htmlUrl: String,
+        val createdAt: String,
+        val headBranch: String,
+        val workflowId: Long,
+        val runNumber: Int
+    )
+    data class ActionsRunsResult(
+        val ok: Boolean,
+        val defaultBranch: String = "main",
+        val workflows: List<ActionsWorkflowInfo> = emptyList(),
+        val runs: List<ActionsRunInfo> = emptyList(),
+        val error: String? = null
+    )
+    data class ActionsTemplateResult(val ok: Boolean, val ruta: String = "", val mensaje: String = "", val yaml: String = "", val error: String? = null)
+    data class ActionsTriggerResult(val ok: Boolean, val error: String? = null)
+    data class ActionsArtifactInfo(val id: Long, val name: String, val sizeBytes: Long, val expired: Boolean, val downloadUrl: String)
+    data class ActionsArtifactsResult(val ok: Boolean, val runHtmlUrl: String = "", val artifacts: List<ActionsArtifactInfo> = emptyList(), val error: String? = null)
+    data class ActionsFailureResult(val ok: Boolean, val resumen: String = "", val logTail: String = "", val error: String? = null)
+
+    fun getActionsTemplate(session: UserSession, tipo: String): ActionsTemplateResult {
+        return try {
+            val json = request(
+                method = "GET",
+                path = "/proyectos/actions/plantilla?tipo=${java.net.URLEncoder.encode(tipo, "UTF-8")}",
+                authToken = session.authToken
+            )
+            ActionsTemplateResult(
+                ok = json.optBoolean("ok", false),
+                ruta = json.optString("ruta", ".github/workflows/me2-build.yml"),
+                mensaje = json.optString("mensaje", "Agregar workflow de compilación"),
+                yaml = json.optString("yaml", ""),
+                error = json.optString("error").ifBlank { null }
+            )
+        } catch (e: Exception) {
+            ActionsTemplateResult(false, error = e.message ?: "No se pudo obtener la plantilla.")
+        }
+    }
+
+    fun listActionsRuns(session: UserSession, githubToken: String, repo: String): ActionsRunsResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/actions/runs",
+                authToken = session.authToken,
+                body = JSONObject().put("token", githubToken).put("repo", repo)
+            )
+            val wfArr = json.optJSONArray("workflows") ?: JSONArray()
+            val wfs = (0 until wfArr.length()).mapNotNull { i ->
+                val o = wfArr.optJSONObject(i) ?: return@mapNotNull null
+                ActionsWorkflowInfo(o.optLong("id"), o.optString("name"), o.optString("path"), o.optString("state"))
+            }
+            val runsArr = json.optJSONArray("runs") ?: JSONArray()
+            val runs = (0 until runsArr.length()).mapNotNull { i ->
+                val o = runsArr.optJSONObject(i) ?: return@mapNotNull null
+                ActionsRunInfo(
+                    id = o.optLong("id"),
+                    name = o.optString("name", "Workflow"),
+                    status = o.optString("status"),
+                    conclusion = if (o.isNull("conclusion")) null else o.optString("conclusion").ifBlank { null },
+                    htmlUrl = o.optString("html_url"),
+                    createdAt = o.optString("created_at"),
+                    headBranch = o.optString("head_branch"),
+                    workflowId = o.optLong("workflow_id"),
+                    runNumber = o.optInt("run_number")
+                )
+            }
+            ActionsRunsResult(
+                ok = json.optBoolean("ok", false),
+                defaultBranch = json.optString("defaultBranch", "main"),
+                workflows = wfs,
+                runs = runs,
+                error = json.optString("error").ifBlank { null }
+            )
+        } catch (e: HttpStatusException) {
+            ActionsRunsResult(false, error = e.message ?: "No se pudieron listar los builds.")
+        } catch (e: Exception) {
+            ActionsRunsResult(false, error = e.message ?: "Error consultando GitHub Actions.")
+        }
+    }
+
+    fun triggerActionsBuild(session: UserSession, githubToken: String, repo: String, workflowId: String, ref: String): ActionsTriggerResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/actions/disparar",
+                authToken = session.authToken,
+                body = JSONObject()
+                    .put("token", githubToken)
+                    .put("repo", repo)
+                    .put("workflowId", workflowId)
+                    .put("ref", ref)
+            )
+            ActionsTriggerResult(json.optBoolean("ok", false), json.optString("error").ifBlank { null })
+        } catch (e: Exception) {
+            ActionsTriggerResult(false, e.message ?: "No se pudo disparar la compilación.")
+        }
+    }
+
+    fun listActionsArtifacts(session: UserSession, githubToken: String, repo: String, runId: Long): ActionsArtifactsResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/actions/artefactos",
+                authToken = session.authToken,
+                body = JSONObject().put("token", githubToken).put("repo", repo).put("runId", runId)
+            )
+            val arr = json.optJSONArray("artifacts") ?: JSONArray()
+            val list = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ActionsArtifactInfo(
+                    id = o.optLong("id"),
+                    name = o.optString("name", "artefacto"),
+                    sizeBytes = o.optLong("size_in_bytes", 0L),
+                    expired = o.optBoolean("expired", false),
+                    downloadUrl = o.optString("archive_download_url")
+                )
+            }
+            ActionsArtifactsResult(
+                ok = json.optBoolean("ok", false),
+                runHtmlUrl = json.optString("runHtmlUrl"),
+                artifacts = list,
+                error = json.optString("error").ifBlank { null }
+            )
+        } catch (e: Exception) {
+            ActionsArtifactsResult(false, error = e.message ?: "No se pudieron obtener los artefactos.")
+        }
+    }
+
+    fun getActionsFailureDetail(session: UserSession, githubToken: String, repo: String, runId: Long): ActionsFailureResult {
+        return try {
+            val json = request(
+                method = "POST",
+                path = "/proyectos/actions/fallo",
+                authToken = session.authToken,
+                body = JSONObject().put("token", githubToken).put("repo", repo).put("runId", runId)
+            )
+            ActionsFailureResult(
+                ok = json.optBoolean("ok", false),
+                resumen = json.optString("resumen"),
+                logTail = json.optString("logTail"),
+                error = json.optString("error").ifBlank { null }
+            )
+        } catch (e: Exception) {
+            ActionsFailureResult(false, error = e.message ?: "No se pudo leer el detalle del fallo.")
+        }
+    }
+
     private fun parseProjectTeamJob(json: JSONObject): com.me2.android.projects.ProjectTeamJobStatus {
         val resObj = json.optJSONObject("resultado")
         val trazaArr = resObj?.optJSONArray("traza") ?: json.optJSONArray("traza")

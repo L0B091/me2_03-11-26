@@ -7,6 +7,7 @@ import { rateLimit } from "express-rate-limit";
 import orquestadorChat from "./orquestador/orquestadorChat.js";
 import equipoAgentes from "./modulos/proyectos/equipoAgentes.js";
 import conectoresApi from "./modulos/proyectos/conectores.js";
+import githubActions from "./modulos/proyectos/githubActions.js";
 import proyectosChat from "./modulos/premium/proyectosChat.js";
 import dolphinClient from "./llm/dolphinClient.js";
 import opencodeBridge from "./herramientas/opencodeBridge.js";
@@ -737,6 +738,36 @@ app.post("/proyectos/conectores/ejecutar", chatRateLimit, optionalAuth, identida
 app.post("/proyectos/conectores/deshacer", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
   const { servicio, externalId, conectores } = req.body || {};
   const resultado = await conectoresApi.deshacerAccionExterna({ servicio, externalId, conectores });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+// GitHub Actions (compilar apps/programas, listar runs/artefactos y obtener detalle de fallos para auto-corrección)
+app.get("/proyectos/actions/plantilla", optionalAuth, identidadObligatoria, (req, res) => {
+  const resultado = githubActions.plantillaWorkflow(req.query?.tipo);
+  return res.status(resultado.ok ? 200 : 400).json(resultado);
+});
+
+app.post("/proyectos/actions/runs", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo } = req.body || {};
+  const resultado = await githubActions.listarWorkflowsYRuns({ token, repo });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+app.post("/proyectos/actions/disparar", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo, workflowId, ref } = req.body || {};
+  const resultado = await githubActions.dispararBuild({ token, repo, workflowId, ref });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+app.post("/proyectos/actions/artefactos", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo, runId } = req.body || {};
+  const resultado = await githubActions.listarArtefactos({ token, repo, runId });
+  return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
+}));
+
+app.post("/proyectos/actions/fallo", chatRateLimit, optionalAuth, identidadObligatoria, handleAsync(async (req, res) => {
+  const { token, repo, runId } = req.body || {};
+  const resultado = await githubActions.obtenerDetalleFallo({ token, repo, runId });
   return res.status(resultado.ok ? 200 : (resultado.status >= 400 && resultado.status < 600 ? resultado.status : 400)).json(resultado);
 }));
 

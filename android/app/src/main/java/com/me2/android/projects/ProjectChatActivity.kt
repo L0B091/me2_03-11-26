@@ -1,5 +1,8 @@
 package com.me2.android.projects
 
+import android.net.Uri
+import com.me2.android.notifications.Me2Notifier
+
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -63,6 +66,8 @@ class ProjectChatActivity : AppCompatActivity() {
     @Volatile private var pollingActive = false
     private var lastTeamState: Map<String, AgentStatusInfo> = emptyMap()
     private var lastDelegations: List<AgentDelegation> = emptyList()
+    @Volatile private var isForeground = false
+    @Volatile private var buildMonitorActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +87,7 @@ class ProjectChatActivity : AppCompatActivity() {
         binding.projectEdit.setOnClickListener { editarNotas() }
         binding.projectConnectors.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
         binding.projectHistory.setOnClickListener { mostrarHistorial() }
+        binding.projectBuild.setOnClickListener { mostrarCompilar() }
         binding.projectFiles.setOnClickListener {
             val repo = store.get(session.id, projectId)?.repo.orEmpty()
             if (repo.isBlank()) return@setOnClickListener
@@ -104,12 +110,14 @@ class ProjectChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         if (!::store.isInitialized) return
         val p = store.get(session.id, projectId) ?: run { finish(); return }
         binding.projectTitle.text = p.nombre
         binding.projectSubtitle.text = listOfNotNull(p.repo.takeIf { it.isNotBlank() }, p.descripcion.takeIf { it.isNotBlank() })
             .joinToString(" · ").ifBlank { "Chat del proyecto" }
         binding.projectFiles.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
+        binding.projectBuild.visibility = if (p.repo.isNotBlank()) View.VISIBLE else View.GONE
         if (!busy) {
             messages.clear()
             p.historial.forEach { messages += ChatMessage(if (it.role == "user") it.text.uppercase(Locale.getDefault()) else it.text, it.role != "user") }
@@ -117,8 +125,14 @@ class ProjectChatActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
         pollingActive = false
+        buildMonitorActive = false
         super.onDestroy()
     }
 
@@ -243,6 +257,13 @@ class ProjectChatActivity : AppCompatActivity() {
         if (texto.isEmpty()) return
         ocultarTeclado()
         binding.projectMessageInput.text?.clear()
+        enviarTexto(texto)
+    }
+
+    private fun enviarTexto(texto: String) {
+        if (busy || texto.isBlank()) return
+        Me2Notifier.requestPermissionIfNeeded(this)
+        val jobStartedAt = System.currentTimeMillis()
         store.appendMessage(session.id, projectId, "user", texto)
         messages += ChatMessage(texto.uppercase(Locale.getDefault()), false)
         adapter.submitList(messages.toList())
@@ -307,6 +328,11 @@ class ProjectChatActivity : AppCompatActivity() {
                         finalSnap = poll
                         break
                     }
+                }
+                val okReply = finalSnap != null && finalSnap.estado == "listo" && !finalSnap.reply.isNullOrBlank()
+                val elapsedMs = System.currentTimeMillis() - jobStartedAt
+                if (!isForeground || elapsedMs >= 10_000L && !isForeground) {
+                    Me2Notifier.notifyTeamFinished(applicationContext, projectId, previo.nombre, okReply)
                 }
                 runOnUiThread {
                     busy = false
@@ -799,6 +825,329 @@ class ProjectChatActivity : AppCompatActivity() {
         accionesExternas.firstOrNull()?.let { mostrarAccionExterna(it) }
     }
 
+    // ---------------- GitHub Actions: Compilar + Auto-corrección ----------------
+
+    private fun mostrarCompilar() {
+        val p = store.get(session.id, projectId) ?: return
+        if (p.repo.isBlank()) {
+            Toast.makeText(this, "Este proyecto no tiene repositorio de GitHub vinculado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val token = GitHubAccount.token(this)
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "Conectá tu GitHub en Proyectos para compilar con GitHub Actions.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Me2Notifier.requestPermissionIfNeeded(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val statusLine = TextView(this).apply {
+            text = "Consultando GitHub Actions en ${p.repo}…"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11.5f
+        }
+        root.addView(statusLine)
+
+        // Selector rápido de plantillas (.github/workflows/me2-build.yml)
+        val tplTitle = TextView(this).apply {
+            text = "CREAR WORKFLOW RÁPIDO (.github/workflows/me2-build.yml)"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 10f
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        root.addView(tplTitle)
+
+        val tplRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var dialogRef: AlertDialog? = null
+        fun addTplButton(label: String, tipo: String) {
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#1E293B"))
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6)
+                }
+                gravity = android.view.Gravity.CENTER
+                setOnClickListener {
+                    statusLine.text = "Cargando plantilla $label…"
+                    thread(name = "me2-actions-tpl") {
+                        val tpl = backend.getActionsTemplate(session, tipo)
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            if (tpl.ok && tpl.yaml.isNotBlank()) {
+                                dialogRef?.dismiss()
+                                mostrarPropuesta(Propuesta(tpl.ruta, tpl.mensaje, tpl.yaml, "backend"))
+                            } else {
+                                statusLine.text = tpl.error ?: "No se pudo cargar la plantilla."
+                            }
+                        }
+                    }
+                }
+            }
+            tplRow.addView(btn)
+        }
+        addTplButton("Android APK", "android")
+        addTplButton("Web / Node", "node")
+        addTplButton("Python", "python")
+        root.addView(tplRow)
+
+        // Botones de acción: COMPILAR AHORA + ACTUALIZAR
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        val triggerBtn = TextView(this).apply {
+            text = "COMPILAR AHORA"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#0B1120"))
+            setBackgroundColor(Color.parseColor("#38BDF8"))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { marginEnd = dp(8) }
+            isEnabled = false
+            alpha = 0.5f
+        }
+        val refreshBtn = TextView(this).apply {
+            text = "ACTUALIZAR"
+            textSize = 11f
+            setTextColor(Color.parseColor("#38BDF8"))
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionsRow.addView(triggerBtn)
+        actionsRow.addView(refreshBtn)
+        root.addView(actionsRow)
+
+        val runsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        root.addView(runsContainer)
+
+        val scroll = ScrollView(this).apply { addView(root) }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("COMPILAR · ${p.repo}")
+            .setView(scroll)
+            .setNegativeButton("Cerrar", null)
+            .create()
+        dialogRef = dlg
+
+        var lastWorkflowId = ""
+        var lastDefaultBranch = "main"
+        var lastLatestRunId = 0L
+
+        fun cargarRuns() {
+            statusLine.text = "Actualizando builds de ${p.repo}…"
+            thread(name = "me2-actions-runs") {
+                val res = backend.listActionsRuns(session, token, p.repo)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    runsContainer.removeAllViews()
+                    if (!res.ok) {
+                        statusLine.text = res.error ?: "No se pudo consultar GitHub Actions."
+                        return@runOnUiThread
+                    }
+                    lastDefaultBranch = res.defaultBranch
+                    val preferred = res.workflows.firstOrNull { it.path.endsWith("me2-build.yml") } ?: res.workflows.firstOrNull()
+                    lastWorkflowId = preferred?.id?.toString().orEmpty()
+                    lastLatestRunId = res.runs.firstOrNull()?.id ?: 0L
+                    triggerBtn.isEnabled = lastWorkflowId.isNotBlank()
+                    triggerBtn.alpha = if (lastWorkflowId.isNotBlank()) 1f else 0.5f
+                    statusLine.text = if (res.workflows.isEmpty()) {
+                        "Todavía no hay workflows en este repo. Elegí una plantilla arriba para crear .github/workflows/me2-build.yml."
+                    } else {
+                        "${res.workflows.size} workflow(s) activo(s) · Rama: ${res.defaultBranch}"
+                    }
+                    if (res.runs.isEmpty()) {
+                        runsContainer.addView(TextView(this).apply {
+                            text = "Sin compilaciones recientes. Tocá COMPILAR AHORA para lanzar la primera."
+                            setTextColor(Color.parseColor("#94A3B8"))
+                            textSize = 11.5f
+                            setPadding(0, dp(6), 0, dp(6))
+                        })
+                        return@runOnUiThread
+                    }
+                    for (run in res.runs) {
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setBackgroundColor(Color.parseColor("#0F172A"))
+                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = dp(8)
+                            }
+                        }
+                        val isRunning = run.status != "completed"
+                        val isSuccess = !isRunning && run.conclusion == "success"
+                        val isFailure = !isRunning && !isSuccess
+                        val pillText = when {
+                            isRunning -> "En curso"
+                            isSuccess -> "Éxito"
+                            else -> "Error"
+                        }
+                        val pillColor = when {
+                            isRunning -> Color.parseColor("#F59E0B")
+                            isSuccess -> Color.parseColor("#10B981")
+                            else -> Color.parseColor("#EF4444")
+                        }
+                        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        val nameTv = TextView(this).apply {
+                            text = "${run.name} #${run.runNumber}"
+                            setTextColor(Color.WHITE)
+                            textSize = 12f
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        }
+                        val pillTv = TextView(this).apply {
+                            text = pillText
+                            setTextColor(Color.parseColor("#0B1120"))
+                            setBackgroundColor(pillColor)
+                            textSize = 10f
+                            setPadding(dp(7), dp(2), dp(7), dp(2))
+                        }
+                        topRow.addView(nameTv); topRow.addView(pillTv)
+                        card.addView(topRow)
+
+                        val metaTv = TextView(this).apply {
+                            text = "Rama: ${run.headBranch.ifBlank { res.defaultBranch }} · ${run.createdAt.take(16).replace("T", " ")}"
+                            setTextColor(Color.parseColor("#94A3B8"))
+                            textSize = 10.5f
+                            setPadding(0, dp(3), 0, dp(4))
+                        }
+                        card.addView(metaTv)
+
+                        if (isSuccess) {
+                            card.setOnClickListener { mostrarArtefactosRun(p.repo, token, run) }
+                            card.addView(TextView(this).apply {
+                                text = "Tocá para ver artefactos / descargar APK ›"
+                                setTextColor(Color.parseColor("#38BDF8"))
+                                textSize = 10.5f
+                            })
+                        } else if (isFailure) {
+                            val fixBtn = TextView(this).apply {
+                                text = "AUTO-CORREGIR CON EL EQUIPO"
+                                textSize = 11f
+                                setTextColor(Color.WHITE)
+                                setBackgroundColor(Color.parseColor("#DC2626"))
+                                setPadding(dp(10), dp(7), dp(10), dp(7))
+                                gravity = android.view.Gravity.CENTER
+                                setOnClickListener {
+                                    statusLine.text = "Leyendo logs del fallo #${run.runNumber}…"
+                                    thread(name = "me2-actions-autofix") {
+                                        val fallo = backend.getActionsFailureDetail(session, token, p.repo, run.id)
+                                        runOnUiThread {
+                                            if (isDestroyed) return@runOnUiThread
+                                            if (!fallo.ok) {
+                                                statusLine.text = fallo.error ?: "No se pudo leer el error del build."
+                                                return@runOnUiThread
+                                            }
+                                            dlg.dismiss()
+                                            val prompt = buildString {
+                                                append("El build de GitHub Actions falló en ${p.repo} (run #${run.runNumber} - ${run.name}).\n")
+                                                append("Diagnosticá el error con Backend/Frontend y proponé el commit de corrección.\n\n")
+                                                append(fallo.resumen.take(3200))
+                                            }
+                                            enviarTexto(prompt)
+                                        }
+                                    }
+                                }
+                            }
+                            card.addView(fixBtn)
+                        } else {
+                            card.setOnClickListener {
+                                if (run.htmlUrl.isNotBlank()) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(run.htmlUrl))) }
+                            }
+                        }
+                        runsContainer.addView(card)
+                    }
+                }
+            }
+        }
+
+        triggerBtn.setOnClickListener {
+            if (lastWorkflowId.isBlank()) return@setOnClickListener
+            statusLine.text = "Disparando compilación en $lastDefaultBranch…"
+            triggerBtn.isEnabled = false
+            thread(name = "me2-actions-trigger") {
+                val res = backend.triggerActionsBuild(session, token, p.repo, lastWorkflowId, lastDefaultBranch)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    triggerBtn.isEnabled = true
+                    if (res.ok) {
+                        Toast.makeText(this, "Compilación iniciada en GitHub Actions. Te avisamos al terminar.", Toast.LENGTH_LONG).show()
+                        monitorearBuildEnSegundoPlano(p.repo, p.nombre, token, lastLatestRunId)
+                        cargarRuns()
+                    } else {
+                        statusLine.text = res.error ?: "No se pudo disparar el build."
+                    }
+                }
+            }
+        }
+        refreshBtn.setOnClickListener { cargarRuns() }
+
+        dlg.show()
+        cargarRuns()
+    }
+
+    private fun mostrarArtefactosRun(repo: String, token: String, run: Me2BackendClient.ActionsRunInfo) {
+        Toast.makeText(this, "Consultando artefactos…", Toast.LENGTH_SHORT).show()
+        thread(name = "me2-actions-artifacts") {
+            val res = backend.listActionsArtifacts(session, token, repo, run.id)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val lines = if (res.ok && res.artifacts.isNotEmpty()) {
+                    res.artifacts.joinToString("\n") { a ->
+                        val mb = String.format(Locale.US, "%.2f MB", a.sizeBytes / (1024.0 * 1024.0))
+                        "• ${a.name} ($mb)${if (a.expired) " [expirado]" else ""}"
+                    }
+                } else {
+                    "No se encontraron artefactos adjuntos (o todavía no se publicaron). Podés abrir el run completo en GitHub."
+                }
+                val targetUrl = res.runHtmlUrl.ifBlank { run.htmlUrl }
+                AlertDialog.Builder(this)
+                    .setTitle("${run.name} #${run.runNumber}")
+                    .setMessage(lines)
+                    .setPositiveButton("Abrir en GitHub") { _, _ ->
+                        if (targetUrl.isNotBlank()) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
+                    }
+                    .setNegativeButton("Cerrar", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun monitorearBuildEnSegundoPlano(repo: String, projectName: String, token: String, previousLatestRunId: Long) {
+        buildMonitorActive = true
+        thread(name = "me2-actions-monitor") {
+            val deadline = System.currentTimeMillis() + 360_000L
+            var trackedRunId: Long? = null
+            while (buildMonitorActive && System.currentTimeMillis() < deadline) {
+                try { Thread.sleep(10_000L) } catch (_: InterruptedException) { break }
+                val res = runCatching { backend.listActionsRuns(session, token, repo) }.getOrNull() ?: continue
+                if (!res.ok || res.runs.isEmpty()) continue
+                val candidate = if (trackedRunId != null) {
+                    res.runs.firstOrNull { it.id == trackedRunId }
+                } else {
+                    res.runs.firstOrNull { it.id != previousLatestRunId } ?: res.runs.firstOrNull()
+                }
+                if (candidate != null) {
+                    trackedRunId = candidate.id
+                    if (candidate.status == "completed") {
+                        buildMonitorActive = false
+                        val ok = candidate.conclusion == "success"
+                        Me2Notifier.notifyBuildFinished(applicationContext, projectId, projectName, ok, candidate.name)
+                        break
+                    }
+                }
+            }
+            buildMonitorActive = false
+        }
+    }
     private fun editarNotas() {
         val p = store.get(session.id, projectId) ?: return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }

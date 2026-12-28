@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -34,6 +35,25 @@ class ProjectsActivity : AppCompatActivity() {
     private var session: UserSession? = null
     private var repos: List<GitHubAccount.Repo> = emptyList()
     @Volatile private var polling = false
+    private var pendingBackupPassphrase: String? = null
+
+    private val backupExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+            val uid = session?.id
+            val pass = pendingBackupPassphrase
+            pendingBackupPassphrase = null
+            if (uri == null || uid.isNullOrBlank() || pass.isNullOrBlank()) return@registerForActivityResult
+            com.me2.android.data.Me2BackupDialogHelper.writeExportToUri(this, uid, uri, pass)
+        }
+
+    private val backupImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            val uid = session?.id
+            if (uri == null || uid.isNullOrBlank()) return@registerForActivityResult
+            com.me2.android.data.Me2BackupDialogHelper.promptImportPassphraseAndRestore(this, uid, uri) {
+                renderList()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +63,18 @@ class ProjectsActivity : AppCompatActivity() {
         binding.projectsBack.setOnClickListener { finish() }
         binding.newProjectButton.setOnClickListener { iniciarWizardNuevoProyecto() }
         binding.projectsConnectorsButton.setOnClickListener { startActivity(Intent(this, ConnectorsActivity::class.java)) }
+        binding.projectsBackupButton.setOnClickListener {
+            com.me2.android.data.Me2BackupDialogHelper.showMainMenu(
+                activity = this,
+                onRequestExport = { pass ->
+                    pendingBackupPassphrase = pass
+                    backupExportLauncher.launch(com.me2.android.data.Me2BackupManager.suggestedFileName())
+                },
+                onRequestImport = {
+                    backupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                }
+            )
+        }
         binding.githubButton.setOnClickListener { onGithubButton() }
         binding.githubManualButton.setOnClickListener { dialogGithubManual() }
         binding.githubDisconnectButton.setOnClickListener { GitHubAccount.desconectar(this); repos = emptyList(); renderGithub() }

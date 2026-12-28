@@ -64,6 +64,16 @@ class ProjectHistoryStore(context: Context) {
         save(userId, entry.projectId, current.take(40))
     }
 
+    fun mergeFromBackup(userId: String, projectId: String, incoming: List<ProjectHistoryEntry>): Int {
+        if (incoming.isEmpty()) return 0
+        val merged = (list(userId, projectId) + incoming)
+            .distinctBy { it.id }
+            .sortedByDescending { it.ts }
+            .take(40)
+        save(userId, projectId, merged)
+        return incoming.size
+    }
+
     fun markUndone(userId: String, projectId: String, entryId: String) {
         val updated = list(userId, projectId).map {
             if (it.id == entryId) it.copy(undone = true) else it

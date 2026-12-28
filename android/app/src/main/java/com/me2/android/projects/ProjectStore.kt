@@ -44,6 +44,30 @@ class ProjectStore(context: Context) {
 
     fun delete(userId: String, id: String) = write(userId, read(userId).filterNot { it.id == id })
 
+    fun mergeFromBackup(userId: String, incoming: List<Me2Project>): Int {
+        if (incoming.isEmpty()) return 0
+        val currentById = read(userId).associateBy { it.id }.toMutableMap()
+        var count = 0
+        for (p in incoming) {
+            val existing = currentById[p.id]
+            if (existing == null) {
+                currentById[p.id] = p
+            } else {
+                val mergedHistory = (existing.historial + p.historial)
+                    .distinctBy { Triple(it.timestamp, it.role, it.text) }
+                    .sortedBy { it.timestamp }
+                    .takeLast(MAX_HISTORIAL)
+                currentById[p.id] = (if (p.updatedAt > existing.updatedAt) p else existing).copy(
+                    historial = mergedHistory,
+                    enabledConnectors = (existing.enabledConnectors + p.enabledConnectors).distinct()
+                )
+            }
+            count++
+        }
+        write(userId, currentById.values.toList())
+        return count
+    }
+
     fun appendMessage(userId: String, id: String, role: String, text: String) {
         val all = read(userId)
         write(userId, all.map {

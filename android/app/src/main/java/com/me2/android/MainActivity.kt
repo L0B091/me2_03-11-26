@@ -254,6 +254,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private var pendingBackupPassphrase: String? = null
+
+    private val backupExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+            val pass = pendingBackupPassphrase
+            pendingBackupPassphrase = null
+            if (uri == null || pass.isNullOrBlank()) return@registerForActivityResult
+            com.me2.android.data.Me2BackupDialogHelper.writeExportToUri(this, currentSession.id, uri, pass)
+        }
+
+    private val backupImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            com.me2.android.data.Me2BackupDialogHelper.promptImportPassphraseAndRestore(this, currentSession.id, uri) {
+                runCatching { hydrateConversation() }
+            }
+        }
+
     private val galleryLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == RESULT_OK) {
@@ -710,6 +728,19 @@ class MainActivity : AppCompatActivity() {
         binding.generatedGalleryButton.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             galleryLauncher.launch(android.content.Intent(this, com.me2.android.ui.GeneratedGalleryActivity::class.java))
+        }
+        binding.backupButton.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+            com.me2.android.data.Me2BackupDialogHelper.showMainMenu(
+                activity = this,
+                onRequestExport = { pass ->
+                    pendingBackupPassphrase = pass
+                    backupExportLauncher.launch(com.me2.android.data.Me2BackupManager.suggestedFileName())
+                },
+                onRequestImport = {
+                    backupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                }
+            )
         }
         binding.profilePhotoFrame.setOnClickListener { profilePhotoPicker.launch("image/*") }
         binding.editProfileButton.setOnClickListener { profilePhotoPicker.launch("image/*") }

@@ -15,6 +15,7 @@ import busquedaWeb from "../../herramientas/busquedaWeb.js";
 import navegacionWeb from "../../herramientas/navegacionWeb.js";
 import proyectosChat from "../premium/proyectosChat.js";
 import conectoresApi from "./conectores.js";
+import githubActions from "./githubActions.js";
 import storage from "../../utils/jsonStorage.js";
 import { textoPlano } from "../../utils/textoPlano.js";
 
@@ -133,6 +134,7 @@ export function parsearPlanOrquestador(textoRaw = "") {
         leerArchivos: Array.isArray(d?.leerArchivos)
           ? d.leerArchivos.map(a => String(a || "").trim().replace(/^\/+/, "")).filter(a => a && !a.includes("..") && a.length <= 200).slice(0, 3)
           : [],
+        leerActions: d?.leerActions === true,
         leerConectores: Array.isArray(d?.leerConectores)
           ? d.leerConectores.slice(0, 3).map(c => ({
               tipo: String(c?.tipo || "").trim().toLowerCase(),
@@ -299,7 +301,8 @@ function promptOrquestadorPlan(proyecto, contextoLineas, conectoresActivos = [])
     "Decidí si podés responder directo (saludos, dudas rápidas, organización) O si conviene delegar a 1, 2 o 3 especialistas.",
     "Si delegás, respondé ÚNICAMENTE con este bloque JSON:",
     "<<<DELEGAR>>>",
-    '{"pensamiento":"breve razonamiento de 1 frase","delegaciones":[{"agente":"backend|frontend|publicidad","tarea":"instrucción clara y accionable","buscarWeb":"consulta opcional o vacío","leerArchivos":["ruta/opcional.ext"]}]}',
+    '{"pensamiento":"breve razonamiento de 1 frase","delegaciones":[{"agente":"backend|frontend|publicidad","tarea":"instrucción clara y accionable","buscarWeb":"consulta opcional o vacío","leerArchivos":["ruta/opcional.ext"],"leerActions":false}]}',
+    'Si el usuario pide compilar, revisar builds o corregir un fallo de GitHub Actions, poné "leerActions":true en backend o frontend.',
     "<<<FIN_DELEGAR>>>",
     "Si NO necesitás delegar, respondé directamente al usuario en español rioplatense claro, conciso y técnico.",
     "",
@@ -320,6 +323,7 @@ function promptEspecialista(agente, proyecto, contextoLineas, conectoresActivos 
         '<<<ME2_ARCHIVO ruta="carpeta/archivo.ext" mensaje="mensaje del commit">>>',
         "(contenido completo del archivo)",
         "<<<FIN_ME2_ARCHIVO>>>",
+        "Si el proyecto necesita compilar (Android APK, Node o Python) con GitHub Actions, podés proponer el archivo .github/workflows/me2-build.yml usando el bloque <<<ME2_ARCHIVO>>>.",
         "Nunca afirmes que ya hiciste push salvo que el Orquestador lo confirme."
       ].join("\n")
     : "";
@@ -718,6 +722,43 @@ export async function ejecutarEquipoProyecto({
         } else {
           actualizarTraza(ghTrazaId, { estado: "error", detalle: "Sin token ni contenido adjunto para leer el archivo." });
         }
+      }
+    }
+
+    // Herramienta GitHub Actions lectura (Backend y Frontend)
+    const quiereActions = del.leerActions === true || /\b(actions|workflow|compilar|compilaci[oó]n|build|fall[oó]|apk|ci\/cd)\b/i.test(String(tarea || "") + " " + String(mensaje || ""));
+    if ((agente === "backend" || agente === "frontend") && proyectoNorm.repo && githubToken && quiereActions) {
+      const actTrazaId = agregarTraza({
+        agente,
+        tipo: "github",
+        estado: "en_curso",
+        titulo: "GitHub Actions: consultando builds",
+        detalle: proyectoNorm.repo,
+        meta: { repo: proyectoNorm.repo, accion: "actions_leer" }
+      });
+      try {
+        const resRuns = await githubActions.listarWorkflowsYRuns({ token: githubToken, repo: proyectoNorm.repo, fetchImpl });
+        if (resRuns.ok) {
+          herramientasUsadas.push("github_actions_leer");
+          const lines = [`[GITHUB ACTIONS ${proyectoNorm.repo}] Workflows: ${resRuns.workflows.map(w => w.path || w.name).join(", ") || "ninguno"}`];
+          for (const r of (resRuns.runs || []).slice(0, 5)) {
+            lines.push(`- Run #${r.id} "${r.name}" [${r.head_branch}]: status=${r.status}, conclusion=${r.conclusion || "en_curso"}`);
+          }
+          const falloReciente = (resRuns.runs || []).find(r => r.conclusion === "failure");
+          if (falloReciente) {
+            const det = await githubActions.obtenerDetalleFallo({ token: githubToken, repo: proyectoNorm.repo, runId: falloReciente.id, fetchImpl });
+            if (det.ok && det.resumen) lines.push("", det.resumen);
+          }
+          notasHerramientas.push(lines.join("\n"));
+          actualizarTraza(actTrazaId, {
+            estado: "listo",
+            detalle: `${resRuns.workflows.length} workflow(s), ${resRuns.runs.length} run(s) recientes`
+          });
+        } else {
+          actualizarTraza(actTrazaId, { estado: "error", detalle: resRuns.error || "No se pudo consultar Actions." });
+        }
+      } catch {
+        actualizarTraza(actTrazaId, { estado: "error", detalle: "Error consultando GitHub Actions." });
       }
     }
 
