@@ -1,166 +1,188 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget circular ME2: cada cuadro del ViewFlipper es un bitmap cuadrado 1:1 que ya trae retrato, anillo teal y aura
-     radial pareja; fitCenter lo mantiene circular aunque la celda del launcher no sea cuadrada. Abajo: hora + temperatura. -->
+<!-- Widget circular ME2 (como me2-widget-demo.png): fondo 100% transparente. El ViewFlipper muestra los retratos
+     circulares (bitmaps cuadrados 1:1, fitCenter) SIN animación de fundido: cambio de cuadro instantáneo, como un video.
+     Encima, una capa FIJA con aura radial + anillo teal + viñeta inferior (nunca parpadea). Abajo, dentro del círculo:
+     hora + temperatura, apoyadas en el arco inferior. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent">
 
-    <!-- ViewFlipper con 12 ImageView fijos (declarados en el layout: confiable en todos los launchers, HyperOS incluido). -->
+    <!-- ViewFlipper con 12 ImageView fijos (declarados en el layout: confiable en todos los launchers, HyperOS incluido).
+         Sin inAnimation/outAnimation: el fundido cruzado dejaba ver el fondo a mitad de camino y parecía un flash. -->
     <ViewFlipper
         android:id="@+id/widgetFlipper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@android:color/transparent"
         android:autoStart="true"
-        android:flipInterval="230"
-        android:inAnimation="@anim/widget_frame_in"
-        android:outAnimation="@anim/widget_frame_out">
+        android:flipInterval="170"
+        android:measureAllChildren="false">
 
         <ImageView
             android:id="@+id/widgetFrame0"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame1"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame2"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame3"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame4"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame5"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame6"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame7"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame8"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame9"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame10"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
-
 
         <ImageView
             android:id="@+id/widgetFrame11"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_avatar_default"
             android:contentDescription="@string/app_name" />
 
     </ViewFlipper>
 
-    <!-- Hora + temperatura centradas dentro del arco inferior del círculo (posición ajustada al círculo real en código). -->
-    <LinearLayout
-        android:id="@+id/widgetInfo"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="22dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
+    <!-- Capa fija: aura 360° + anillo teal + viñeta inferior. -->
+    <ImageView
+        android:id="@+id/widgetOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:scaleType="fitCenter"
+        android:importantForAccessibility="no" />
 
-        <TextClock
-            android:id="@+id/widgetTime"
+    <!-- Hora + temperatura apoyadas en el arco inferior del círculo. El margen inferior se ajusta al círculo real
+         con paddingBottom de este contenedor (RemoteViews.setViewPadding funciona desde API 24). -->
+    <FrameLayout
+        android:id="@+id/widgetInfoHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent">
+
+        <LinearLayout
+            android:id="@+id/widgetInfo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif"
-            android:format12Hour="HH:mm"
-            android:format24Hour="HH:mm"
-            android:includeFontPadding="false"
-            android:shadowColor="#CC000000"
-            android:shadowRadius="4"
-            android:textColor="@color/me2_text_primary"
-            android:textSize="15sp"
-            android:letterSpacing="0.04" />
+            android:layout_gravity="bottom|center_horizontal"
+            android:background="@android:color/transparent"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widgetTemp"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:fontFamily="sans-serif-medium"
-            android:includeFontPadding="false"
-            android:shadowColor="#CC000000"
-            android:shadowRadius="4"
-            android:textColor="#FF00E5C8"
-            android:textSize="11sp"
-            android:visibility="gone"
-            android:letterSpacing="0.04" />
-    </LinearLayout>
+            <TextClock
+                android:id="@+id/widgetTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:format12Hour="HH:mm"
+                android:format24Hour="HH:mm"
+                android:includeFontPadding="false"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:textColor="@color/me2_text_primary"
+                android:textSize="14sp"
+                android:letterSpacing="0.04" />
+
+            <TextView
+                android:id="@+id/widgetTemp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:textColor="#FF00E5C8"
+                android:textSize="10sp"
+                android:visibility="gone"
+                android:letterSpacing="0.04" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

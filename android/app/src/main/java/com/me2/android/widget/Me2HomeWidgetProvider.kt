@@ -182,9 +182,9 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             return m ?: t
         }
 
-        /** Lado del bitmap cuadrado para [frames] cuadros sin pasar el presupuesto del Binder. */
+        /** Lado del bitmap cuadrado para [frames] cuadros (+1 capa fija de anillo) sin pasar el presupuesto del Binder. */
         fun bitmapSide(frames: Int, wantedPx: Int): Int {
-            val n = frames.coerceAtLeast(1)
+            val n = frames.coerceAtLeast(1) + 1
             val maxSide = sqrt(BITMAP_BUDGET_BYTES.toDouble() / (4.0 * n)).toInt()
             return minOf(wantedPx, maxSide, 220).coerceAtLeast(96)
         }
@@ -218,6 +218,8 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
                 .getOrDefault(emptyList())
                 .ifEmpty { WidgetFrameArt.render(listOf(WidgetGifAssets.defaultFrame(context, 160)), bitmapSide(FRAME_IDS.size, wanted)) }
             applyFrames(views, frames)
+            val overlaySide = frames.firstOrNull()?.width ?: bitmapSide(FRAME_IDS.size, wanted)
+            views.setImageViewBitmap(R.id.widgetOverlay, WidgetFrameArt.renderOverlay(overlaySide))
             positionInfo(context, views, square.side)
 
             // Tap: abre ME2 directo (PendingIntent de actividad, permitido siempre desde el launcher)
@@ -235,25 +237,29 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * Centra hora + temperatura dentro del arco inferior del círculo dibujado. El bitmap cuadrado se muestra
-         * fitCenter, así que el círculo ocupa el lado menor del área; se calcula el margen inferior en dp.
+         * Hora + temperatura apoyadas en el arco inferior del círculo, como me2-widget-demo.png: la base del bloque
+         * queda a ~8,5% del lado del bitmap por encima del borde inferior (el anillo termina a ~3,75% del borde,
+         * así que el texto queda ~5% del lado / ~6-7% del diámetro por encima del borde interior del anillo).
+         * El bitmap cuadrado se muestra fitCenter: si el área no es cuadrada hay bandas (letterbox).
          */
+        const val INFO_BOTTOM_FRACTION = 0.085f
+
         fun infoBottomMarginDp(widthDp: Int, heightDp: Int): Float {
             val side = minOf(widthDp, heightDp).toFloat()
             val letterbox = (heightDp - side) / 2f
-            val portraitBottomFromCenter = side * (0.5f - WidgetFrameArt.MARGIN) * 0.96f
-            // Base del bloque de texto: ~9% del lado por encima del borde inferior del retrato.
-            return letterbox + (side / 2f - portraitBottomFromCenter) + side * 0.07f
+            return letterbox + side * INFO_BOTTOM_FRACTION
         }
 
         private fun positionInfo(context: Context, views: RemoteViews, sideDp: Int) {
             val marginDp = infoBottomMarginDp(sideDp, sideDp)
             val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, marginDp, context.resources.displayMetrics).toInt()
-            views.setViewPadding(R.id.widgetInfo, 0, 0, 0, px)
-            // Escala suave del texto con el tamaño del widget.
+            // Padding del contenedor (no del bloque de texto): antes se aplicaba como paddingBottom del propio
+            // LinearLayout y, sumado a su margen, subía la hora hasta la boca/mentón.
+            views.setViewPadding(R.id.widgetInfoHost, 0, 0, 0, px)
+            // Escala suave del texto con el tamaño del widget (14sp / 10sp como la demo).
             val k = (sideDp / 150f).coerceIn(0.8f, 1.35f)
-            views.setTextViewTextSize(R.id.widgetTime, TypedValue.COMPLEX_UNIT_SP, 15f * k)
-            views.setTextViewTextSize(R.id.widgetTemp, TypedValue.COMPLEX_UNIT_SP, 11f * k)
+            views.setTextViewTextSize(R.id.widgetTime, TypedValue.COMPLEX_UNIT_SP, 14f * k)
+            views.setTextViewTextSize(R.id.widgetTemp, TypedValue.COMPLEX_UNIT_SP, 10f * k)
         }
 
         /** Pone los cuadros en los ImageView fijos; si hay menos cuadros que vistas, se repiten en ciclo. */

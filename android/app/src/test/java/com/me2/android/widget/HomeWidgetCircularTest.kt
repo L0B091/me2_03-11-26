@@ -55,12 +55,21 @@ class HomeWidgetCircularTest {
         assertTrue(layout.contains("<ViewFlipper"))
         assertTrue(layout.contains("android:autoStart=\"true\""))
         for (i in 0..11) assertTrue("frame $i", layout.contains("@+id/widgetFrame$i"))
-        assertTrue(layout.contains("android:flipInterval=\"230\""))
-        assertEquals("fitCenter en los 12 cuadros", 12, Regex("android:scaleType=\"fitCenter\"").findAll(layout).count())
+        assertTrue(layout.contains("android:flipInterval=\"170\""))
+        assertFalse("sin fundido de entrada: cambio de cuadro instantaneo", layout.contains("android:inAnimation"))
+        assertFalse("sin fundido de salida: cambio de cuadro instantaneo", layout.contains("android:outAnimation"))
+        // Fondo transparente: ningun fondo opaco ni cuadrado en el layout.
+        val backgrounds = layout.lines().filter { it.contains("android:background=") }
+        assertTrue("fondos declarados transparentes", backgrounds.isNotEmpty() && backgrounds.all { it.contains("@android:color/transparent") })
+        assertTrue(layout.contains("@+id/widgetOverlay"))
+        assertTrue(layout.contains("@+id/widgetInfoHost"))
+        assertTrue("hora + temperatura con gravedad inferior", layout.contains("bottom|center_horizontal"))
+        assertFalse("sin margen fijo que suba el texto", layout.contains("layout_marginBottom"))
+        assertEquals("fitCenter en los 12 cuadros + capa fija", 13, Regex("android:scaleType=\"fitCenter\"").findAll(layout).count())
         assertFalse("sin fondo oval que se deforme", layout.contains("bg_widget_ring"))
         assertFalse(layout.contains("centerCrop"))
-        assertTrue(layout.contains("android:textSize=\"15sp\""))
-        assertTrue(layout.contains("android:textSize=\"11sp\""))
+        assertTrue(layout.contains("android:textSize=\"14sp\""))
+        assertTrue(layout.contains("android:textSize=\"10sp\""))
         assertTrue(layout.contains("<TextClock"))
         assertTrue(layout.contains("@+id/widgetTemp"))
         val art = file("java/com/me2/android/widget/WidgetFrameArt.kt").readText()
@@ -173,4 +182,40 @@ class HomeWidgetCircularTest {
         val ctx = RuntimeEnvironment.getApplication()
         assertTrue(com.me2.android.data.SessionStorage(ctx).isHomeWidgetEnabled())
     }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun retratoCircularSinCuadradoNegroYCapaFijaTransparente() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val frames = WidgetGifAssets.framesForWidget(ctx, 200, advance = false)
+        assertEquals(12, frames.size)
+        for (f in frames) {
+            val s = f.width
+            assertTrue(f.hasAlpha())
+            for ((x, y) in listOf(0 to 0, s - 1 to 0, 0 to s - 1, s - 1 to s - 1)) assertEquals(0, f.getPixel(x, y) ushr 24)
+            // Esquinas del cuadrado del retrato (antes quedaban negras y opacas): ahora transparentes.
+            for ((fx, fy) in listOf(0.11f to 0.11f, 0.89f to 0.11f, 0.11f to 0.89f, 0.89f to 0.89f)) {
+                assertEquals("esquina del retrato", 0, f.getPixel((s * fx).toInt(), (s * fy).toInt()) ushr 24)
+            }
+            assertEquals("centro opaco", 255, f.getPixel(s / 2, s / 2) ushr 24)
+        }
+        val ov = WidgetFrameArt.renderOverlay(200)
+        assertTrue(ov.hasAlpha())
+        for ((x, y) in listOf(0 to 0, 199 to 0, 0 to 199, 199 to 199)) assertEquals(0, ov.getPixel(x, y) ushr 24)
+        assertEquals("interior del anillo transparente", 0, ov.getPixel(100, 80) ushr 24)
+        assertTrue((ov.getPixel(100, 9) ushr 24) > 200)
+        assertTrue((ov.getPixel(100, 190) ushr 24) > 200)
+        assertEquals("sin vinieta arriba", 0, ov.getPixel(100, 40) ushr 24)
+        assertTrue("vinieta abajo", (ov.getPixel(100, 170) ushr 24) > 40)
+    }
+
+    @Test fun horaYTemperaturaEnElArcoInferior() {
+        assertEquals(150f * 0.085f, Me2HomeWidgetProvider.infoBottomMarginDp(150, 150), 0.01f)
+        assertEquals(10f + 150f * 0.085f, Me2HomeWidgetProvider.infoBottomMarginDp(150, 170), 0.01f)
+        val provider = file("java/com/me2/android/widget/Me2HomeWidgetProvider.kt").readText()
+        assertTrue(provider.contains("views.setViewPadding(R.id.widgetInfoHost, 0, 0, 0, px)"))
+        assertFalse(provider.contains("views.setViewPadding(R.id.widgetInfo,"))
+        assertTrue(provider.contains("WidgetFrameArt.renderOverlay"))
+    }
+
 }
