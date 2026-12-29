@@ -482,6 +482,9 @@ class MainActivity : AppCompatActivity() {
             runCatching { setupDevMode() }.onFailure { Log.e(TAG, "setupDevMode failed", it) }
             reconcileBackendUserId()
             binding.videoContainer.clipToOutline = true
+            com.me2.android.ui.AvatarTeclado(
+                binding.videoContainer, resources.getDimensionPixelSize(R.dimen.video_container_height_teclado)
+            ).observar(binding.root)
             runCatching { setupVideo() }.onFailure { Log.e(TAG, "setupVideo failed", it) }
 
             startedFromEmptyLocalMemory = runCatching {

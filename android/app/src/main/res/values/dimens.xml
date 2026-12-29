@@ -2,6 +2,7 @@
 <resources>
     <!-- Contenedor de video del avatar (teléfono). -->
     <dimen name="video_container_height">280dp</dimen>
+    <dimen name="video_container_height_teclado">104dp</dimen>
     <!-- 0 = sin límite (ancho completo). -->
     <dimen name="video_container_max_width">0dp</dimen>
 </resources>
