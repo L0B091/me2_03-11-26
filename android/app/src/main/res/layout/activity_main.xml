@@ -369,8 +369,10 @@
                     android:hint="@string/message_hint"
                     android:imeOptions="actionSend"
                     android:inputType="textCapSentences|textMultiLine"
-                    android:maxLines="4"
+                    android:maxLines="5"
+                    android:minLines="1"
                     android:minHeight="44dp"
+                    android:scrollbars="vertical"
                     android:textColor="@color/me2_text_primary"
                     android:textColorHint="@color/me2_text_muted"
                     android:textSize="13sp" />

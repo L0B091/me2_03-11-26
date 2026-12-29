@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import java.io.FileOutputStream
 import java.io.File
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -793,8 +795,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupChat() {
         chatAdapter = ChatAdapter(
-            gifLoader = ::loadChatGif,
-            imageLoader = ::loadChatImage,
+            gifLoader = { url, target, done -> loadChatGif(url, target, done) },
+            imageLoader = { ref, target, done -> loadChatImage(ref, target, done) },
             onImageClick = ::openImagePreviewDialog,
             onMessageLongPress = ::showMessageActions
         )
@@ -817,6 +819,35 @@ class MainActivity : AppCompatActivity() {
                 true
             } else {
                 false
+            }
+        }
+        // El campo crece hasta 5 líneas y después scrollea; mantener siempre visible el cursor.
+        binding.messageInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { ensureMessageInputCursorVisible() }
+        })
+        binding.messageInput.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            ensureMessageInputCursorVisible()
+        }
+    }
+
+    /** Deja la línea del cursor dentro del alto visible cuando el campo ya llegó a su tope de líneas. */
+    private fun ensureMessageInputCursorVisible() {
+        val input = binding.messageInput
+        input.post {
+            if (!::binding.isInitialized) return@post
+            val layout = input.layout ?: return@post
+            val cursor = input.selectionEnd.coerceIn(0, input.text?.length ?: 0)
+            val line = layout.getLineForOffset(cursor)
+            val lineTop = layout.getLineTop(line)
+            val lineBottom = layout.getLineBottom(line)
+            val visibleHeight = (input.height - input.compoundPaddingTop - input.compoundPaddingBottom).coerceAtLeast(0)
+            val visibleTop = input.scrollY
+            val visibleBottom = visibleTop + visibleHeight
+            when {
+                lineBottom > visibleBottom -> input.scrollTo(0, (lineBottom - visibleHeight).coerceAtLeast(0))
+                lineTop < visibleTop -> input.scrollTo(0, lineTop.coerceAtLeast(0))
             }
         }
     }
@@ -1859,6 +1890,15 @@ class MainActivity : AppCompatActivity() {
         renderConversation()
     }
 
+    /** Agrega una burbuja de medio una sola vez aunque el observer de Room ya haya rehidratado la conversación. */
+    private fun addMediaBubbleOnce(bubble: ChatMessage) {
+        fun same(existing: ChatMessage) = existing.fromMe2 == bubble.fromMe2 &&
+            existing.timestamp == bubble.timestamp && existing.text == bubble.text &&
+            existing.imagePath == bubble.imagePath && existing.gifUrl == bubble.gifUrl
+        if (fullConversation.none(::same)) fullConversation += bubble
+        if (visibleConversation.none(::same)) visibleConversation += bubble
+    }
+
     /**
      * Reacción emoji → burbuja del usuario; clip adulto remoto → contenedor del avatar (solo video);
      * GIF → burbuja inline del avatar (solo modo adulto). Nunca GIF en el contenedor de video.
@@ -1889,9 +1929,8 @@ class MainActivity : AppCompatActivity() {
                 runCatching { localMemoryStore.appendAssistantMessage(userId, "", imagePath = localPath) }
                 val imgTs = runCatching { localMemoryStore.lastConversationTimestamp(userId) }.getOrDefault(0L)
                 runOnUiThread {
-                    val imgBubble = ChatMessage("", true, imagePath = localPath, imageUrl = imgUrl, timestamp = imgTs)
-                    fullConversation += imgBubble
-                    visibleConversation += imgBubble
+                    if (currentSession.id != userId) return@runOnUiThread
+                    addMediaBubbleOnce(ChatMessage("", true, imagePath = localPath, imageUrl = imgUrl, timestamp = imgTs))
                     renderConversation()
                 }
             }
@@ -1904,8 +1943,7 @@ class MainActivity : AppCompatActivity() {
         if (finalGif != null) {
             runCatching { localMemoryStore.appendAssistantMessage(currentSession.id, "", gifUrl = finalGif) }
             val gifBubble = ChatMessage("", true, gifUrl = finalGif, timestamp = localMemoryStore.lastConversationTimestamp(currentSession.id))
-            fullConversation += gifBubble
-            visibleConversation += gifBubble
+            addMediaBubbleOnce(gifBubble)
         }
         renderConversation()
     }
@@ -1941,8 +1979,8 @@ class MainActivity : AppCompatActivity() {
         }.onFailure { Log.w(TAG, "clip remoto no disponible: ${it.javaClass.simpleName}") }
     }
 
-    private fun loadChatGif(url: String, target: ImageView) {
-        target.tag = url
+    private fun loadChatGif(url: String, target: ImageView, onResult: ((Boolean) -> Unit)? = null) {
+        val expectedTag = target.tag
         val token = currentSession.authToken
         thread {
             val drawable = runCatching {
@@ -1954,18 +1992,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }.getOrNull()
             runOnUiThread {
-                if (target.tag != url || drawable == null) return@runOnUiThread
+                if (target.tag !== expectedTag) return@runOnUiThread
+                if (drawable == null) {
+                    target.setImageDrawable(null)
+                    onResult?.invoke(false)
+                    return@runOnUiThread
+                }
                 target.setImageDrawable(drawable)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
                     drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                     drawable.start()
                 }
+                onResult?.invoke(true)
             }
         }
     }
 
-    private fun loadChatImage(pathOrUrl: String, target: ImageView) {
-        target.tag = pathOrUrl
+    private fun loadChatImage(pathOrUrl: String, target: ImageView, onResult: ((Boolean) -> Unit)? = null) {
+        val expectedTag = target.tag
         val token = currentSession.authToken
         thread {
             val bmp = runCatching {
@@ -1977,8 +2021,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }.getOrNull()
             runOnUiThread {
-                if (target.tag != pathOrUrl || bmp == null) return@runOnUiThread
+                if (target.tag !== expectedTag) return@runOnUiThread
+                if (bmp == null) {
+                    target.setImageDrawable(null)
+                    onResult?.invoke(false)
+                    return@runOnUiThread
+                }
                 target.setImageBitmap(bmp)
+                onResult?.invoke(true)
             }
         }
     }

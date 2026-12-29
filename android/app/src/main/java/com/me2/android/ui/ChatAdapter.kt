@@ -23,10 +23,10 @@ import kotlin.random.Random
  * Burbujas del usuario: estáticas. Links (p. ej. pago) clickeables.
  */
 class ChatAdapter(
-    /** Carga un GIF (autenticado) en el ImageView; solo se usa para burbujas del avatar. */
-    private val gifLoader: ((url: String, target: ImageView) -> Unit)? = null,
-    /** Carga una imagen (ruta local o URL) en el ImageView inline de la burbuja. */
-    private val imageLoader: ((pathOrUrl: String, target: ImageView) -> Unit)? = null,
+    /** Carga un GIF (autenticado) en el ImageView; avisa true/false al terminar. */
+    private val gifLoader: ((url: String, target: ImageView, onResult: (Boolean) -> Unit) -> Unit)? = null,
+    /** Carga una imagen (ruta local o URL) en el ImageView inline; avisa true/false al terminar. */
+    private val imageLoader: ((pathOrUrl: String, target: ImageView, onResult: (Boolean) -> Unit) -> Unit)? = null,
     /** Al tocar una imagen inline, abre vista previa a pantalla completa. */
     private val onImageClick: ((pathOrUrl: String) -> Unit)? = null,
     /** Long-press sobre una burbuja: abre el menú Comentar / Responder · Copiar · Borrar. */
@@ -63,7 +63,7 @@ class ChatAdapter(
     }
 
     override fun onViewRecycled(holder: ChatViewHolder) {
-        holder.stopTypewriter()
+        holder.onRecycled()
         super.onViewRecycled(holder)
     }
 
@@ -71,8 +71,8 @@ class ChatAdapter(
 
     class ChatViewHolder(
         private val binding: ItemChatMessageBinding,
-        private val gifLoader: ((String, ImageView) -> Unit)? = null,
-        private val imageLoader: ((String, ImageView) -> Unit)? = null,
+        private val gifLoader: ((String, ImageView, (Boolean) -> Unit) -> Unit)? = null,
+        private val imageLoader: ((String, ImageView, (Boolean) -> Unit) -> Unit)? = null,
         private val onImageClick: ((String) -> Unit)? = null,
         private val expandedTraces: MutableSet<String> = mutableSetOf(),
         private val onMessageLongPress: ((ChatMessage) -> Unit)? = null
@@ -81,9 +81,39 @@ class ChatAdapter(
         private var typewriterRunnable: Runnable? = null
 
         private var running = false
+        /** Token de bind: callbacks de cargas viejas (vista reciclada o rebindeada) se descartan. */
+        private var bindToken: Any = Any()
+
+        /** Oculta o restaura la burbuja completa; con height 0 el RecyclerView no deja hueco. */
+        private fun setBubbleVisible(visible: Boolean) {
+            val params = binding.root.layoutParams
+            if (visible) {
+                binding.root.visibility = View.VISIBLE
+                if (params != null && params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    binding.root.layoutParams = params
+                }
+            } else {
+                binding.root.visibility = View.GONE
+                if (params != null && params.height != 0) {
+                    params.height = 0
+                    binding.root.layoutParams = params
+                }
+            }
+        }
+
+        fun onRecycled() {
+            stopTypewriter()
+            bindToken = Any()
+            binding.imageAttachmentView.tag = null
+            binding.gifView.tag = null
+        }
 
         fun bind(message: ChatMessage, key: String, animate: Boolean = false) {
             stopTypewriter()
+            val token = Any()
+            bindToken = token
+            setBubbleVisible(true)
             val longPress = onMessageLongPress
             if (longPress != null) {
                 val listener = View.OnLongClickListener { longPress(message); true }
@@ -113,19 +143,54 @@ class ChatAdapter(
                     .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
             }
             val imgRef = message.imagePath?.takeIf { it.isNotBlank() } ?: message.imageUrl?.takeIf { it.isNotBlank() }
-            binding.imageAttachmentView.setImageDrawable(null)
-            binding.imageAttachmentView.visibility = if (imgRef == null) View.GONE else View.VISIBLE
-            if (imgRef != null) {
-                imageLoader?.invoke(imgRef, binding.imageAttachmentView)
-                binding.imageAttachmentView.setOnClickListener { onImageClick?.invoke(imgRef) }
-            } else {
-                binding.imageAttachmentView.setOnClickListener(null)
-            }
             val gif = message.gifUrl?.takeIf { message.fromMe2 }
+            val hasText = message.text.isNotBlank()
+            val mediaOnly = !hasText && (imgRef != null || gif != null)
+            binding.imageAttachmentView.setImageDrawable(null)
+            binding.imageAttachmentView.visibility = View.GONE
+            binding.imageAttachmentView.setOnClickListener(null)
             binding.gifView.setImageDrawable(null)
-            binding.gifView.visibility = if (gif == null) View.GONE else View.VISIBLE
-            binding.messageText.visibility = if ((gif != null || imgRef != null) && message.text.isBlank()) View.GONE else View.VISIBLE
-            if (gif != null) gifLoader?.invoke(gif, binding.gifView)
+            binding.gifView.visibility = View.GONE
+            binding.messageText.visibility = if (!hasText && (gif != null || imgRef != null)) View.GONE else View.VISIBLE
+            if (mediaOnly) setBubbleVisible(false)
+            var mediaLoaded = false
+            fun onMediaResult(loaded: Boolean) {
+                if (loaded) mediaLoaded = true
+                if (mediaOnly) setBubbleVisible(mediaLoaded)
+            }
+            if (imgRef != null) {
+                val imageView = binding.imageAttachmentView
+                imageView.tag = token
+                imageView.setOnClickListener { onImageClick?.invoke(imgRef) }
+                val result: (Boolean) -> Unit = { ok ->
+                    if (bindToken === token) {
+                        if (ok) {
+                            imageView.visibility = View.VISIBLE
+                        } else {
+                            imageView.setImageDrawable(null)
+                            imageView.visibility = View.GONE
+                        }
+                        onMediaResult(ok)
+                    }
+                }
+                if (imageLoader != null) imageLoader.invoke(imgRef, imageView, result) else result(false)
+            }
+            if (gif != null) {
+                val gifView = binding.gifView
+                gifView.tag = token
+                val result: (Boolean) -> Unit = { ok ->
+                    if (bindToken === token) {
+                        if (ok) {
+                            gifView.visibility = View.VISIBLE
+                        } else {
+                            gifView.setImageDrawable(null)
+                            gifView.visibility = View.GONE
+                        }
+                        onMediaResult(ok)
+                    }
+                }
+                if (gifLoader != null) gifLoader.invoke(gif, gifView, result) else result(false)
+            }
             val traceSteps = if (message.fromMe2) message.trace else emptyList()
             if (traceSteps.isNotEmpty()) {
                 val expanded = key in expandedTraces
