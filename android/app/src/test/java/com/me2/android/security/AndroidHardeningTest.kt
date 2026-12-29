@@ -63,7 +63,7 @@ class AndroidHardeningTest {
         assertTrue(release.children("certificates").none { it.getAttribute("src") == "user" })
         val debug = xml("src/debug/res/xml/network_security_config.xml")
         val dominios = debug.children("domain").map { it.textContent.trim() }.toSet()
-        assertEquals(setOf("10.0.2.2", "localhost", "127.0.0.1"), dominios)
+        assertEquals(setOf("10.0.2.2", "localhost", "127.0.0.1", "100.127.209.28"), dominios)
     }
 
     @Test fun backupYTransferenciaExcluyenBasesDePreferenciasYArchivos() {

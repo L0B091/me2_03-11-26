@@ -20,8 +20,12 @@ class BackendUrlBuildConfigTest {
         assertTrue(gradle.contains("releaseBackendUrlProblem(debugBackendUrl)"))
     }
 
-    @Test fun buildConfigGeneradoApuntaARender() {
+    @Test fun buildConfigGeneradoApuntaARenderOAlBackendTailscale() {
         val bc = File("build/generated/source/buildConfig/debug/com/me2/android/BuildConfig.java")
-        if (bc.exists()) assertTrue(bc.readText().contains("\"https://me2-backend.onrender.com\""))
+        if (bc.exists()) {
+            val texto = bc.readText()
+            val aceptadas = listOf("https://me2-backend.onrender.com", "https://ema-ms-7b86.tail457014.ts.net")
+            assertTrue("BACKEND_BASE_URL debe ser Render o el backend Tailscale", aceptadas.any { texto.contains("\"$it\"") })
+        }
     }
 }
