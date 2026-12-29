@@ -18,6 +18,7 @@ import horaApi from "./api/hora.js";
 import relojApi from "./api/reloj.js";
 import climaApi, { UBICACION_DEFAULT, ubicacionDevHabilitada } from "./api/clima.js";
 import memoriaConversacional from "./memoria/memoriaConversacional.js";
+import gestorMemorias from "./memoria/gestorMemorias.js";
 import noticiasApi from "./api/noticias.js";
 import calendarioApi from "./api/calendario.js";
 import notificacionesApi from "./api/notificaciones.js";
@@ -606,6 +607,68 @@ app.post("/api/memoria/fiscal/:userId/:documentoId/programar-envio", requireAuth
   const data = await documentosFiscales.programarEnvioContador(userId, req.params.documentoId, req.body || {});
   res.json({ ok: Boolean(data), data });
 }));
+
+// Memorias del usuario (nombre, ciudad, gustos, disgustos, hechos): sin Premium.
+// La identidad sale SIEMPRE de la sesión (req.auth.userId); nunca del body ni de un :userId.
+function cuerpoMemoria(body) {
+  if (body == null) return {};
+  if (typeof body !== "object" || Array.isArray(body)) {
+    const error = new Error("Cuerpo inválido");
+    error.code = "MEMORIA_INVALIDA";
+    throw error;
+  }
+  return body;
+}
+
+function responderErrorMemoria(res, error) {
+  if (error?.code === "MEMORIA_INVALIDA") return res.status(400).json({ ok: false, error: error.message });
+  if (error?.code === "MEMORIA_DUPLICADA") return res.status(409).json({ ok: false, error: error.message });
+  throw error;
+}
+
+app.get("/api/memorias", requireAuth, (req, res) => {
+  res.json({ ok: true, data: gestorMemorias.listar(req.auth.userId) });
+});
+
+app.post("/api/memorias", requireAuth, (req, res) => {
+  try {
+    const body = cuerpoMemoria(req.body);
+    // Solo estos campos: userId y cualquier otro dato del body se ignoran.
+    const recuerdo = gestorMemorias.agregar(req.auth.userId, {
+      categoria: body.categoria,
+      valor: body.valor,
+      origen: body.origen
+    });
+    res.status(201).json({ ok: true, data: recuerdo });
+  } catch (error) {
+    responderErrorMemoria(res, error);
+  }
+});
+
+app.patch("/api/memorias/:id", requireAuth, (req, res) => {
+  try {
+    const body = cuerpoMemoria(req.body);
+    const cambios = {};
+    if (body.categoria !== undefined) cambios.categoria = body.categoria;
+    if (body.valor !== undefined) cambios.valor = body.valor;
+    if (body.origen !== undefined) cambios.origen = body.origen;
+    const recuerdo = gestorMemorias.editar(req.auth.userId, req.params.id, cambios);
+    if (!recuerdo) return res.status(404).json({ ok: false, error: "Recuerdo no encontrado" });
+    res.json({ ok: true, data: recuerdo });
+  } catch (error) {
+    responderErrorMemoria(res, error);
+  }
+});
+
+app.delete("/api/memorias/:id", requireAuth, (req, res) => {
+  try {
+    const borrado = gestorMemorias.borrar(req.auth.userId, req.params.id);
+    if (!borrado) return res.status(404).json({ ok: false, error: "Recuerdo no encontrado" });
+    res.json({ ok: true, data: { id: req.params.id, eliminado: true } });
+  } catch (error) {
+    responderErrorMemoria(res, error);
+  }
+});
 
 // Identidad de /chat e iniciativas: SIEMPRE la del token. Nunca se acepta el userId del body.
 // Sin token: 401, salvo ME2_ALLOW_ANONYMOUS=true (solo dev/demo), y entonces la identidad es "anonimo" (sin persistencia).
