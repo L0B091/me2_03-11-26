@@ -161,6 +161,8 @@ const RE_GITHUB = /\b(github|gh\s+(?:repo|pr|issue|run|auth|api|release|workflow
 const RE_PC_TECNICO = /\b(mi\s+pc|la\s+pc|tu\s+pc|mi\s+compu(?:tadora)?|la\s+compu(?:tadora)?|ubuntu|systemd|ollama|tailscale|opencode|terminal|~\/proyectos|disco|espacio\s+en\s+disco|computadora|ordenador|escritorio|descargas|documentos|comfyui|comfy|blender|ffmpeg|gmail|mails?|correos?|servicios?\s+(?:de\s+la\s+pc|del\s+sistema|systemd))\b/i;
 const RE_CODIGO = /\b(android[a-z]*|apks?|gradlew?|build\.gradle(?:\.kts)?|adb|sdk|sdks|emulador(?:es)?|kotlin|jdk|java|manifest|c[oó]digo|program(?:ar|aci[oó]n|á)|scripts?|compil(?:ar|á|alo)|tests?|bugs?|debug|refactor\w*|backend|frontend|apk|gradle|npm|node|python|kotlin|programa|instalar|render|3d|commits?|branch(?:es)?|ramas?|push|pull|carpetas?|archivos?|comandos?|servidor|repo(?:sitorio)?s?)\b/i;
 const RE_PEDIDO_TECNICO = /(\?|¿|(?<![\p{L}\p{N}_])(revis[\wáéíóúñü]*|edit[\wáéíóúñü]*|arregl[\wáéíóúñü]*|fix[\wáéíóúñü]*|agreg[\wáéíóúñü]*|cre[aá][\wáéíóúñü]*|compil[\wáéíóúñü]*|corr[eé][\wáéíóúñü]*|ejecut[\wáéíóúñü]*|analiz[\wáéíóúñü]*|inspeccion[\wáéíóúñü]*|implement[\wáéíóúñü]*|modific[\wáéíóúñü]*|mostr[aá][\wáéíóúñü]*|mostrame|list[aá][\wáéíóúñü]*|listame|decime|dec[ií]|fijate|mir[aá]|abr[ií]|busc[\wáéíóúñü]*|hac[eé][\wáéíóúñü]*|pod[eé]s|puedes|qu[eé]|cu[aá]les?|cu[aá]ntos?|c[oó]mo|hay|ten[eé]s|tengo|acced[eé][\wáéíóúñü]*|conect[\wáéíóúñü]*|enlaz[\wáéíóúñü]*|estado|gener[aá][\wáéíóúñü]*|convert[\wáéíóúñü]*|renderiz[\wáéíóúñü]*|abr[ií]me|mand[aá][\wáéíóúñü]*|reinici[\wáéíóúñü]*|instal[\wáéíóúñü]*|borr[\wáéíóúñü]*|actualiz[\wáéíóúñü]*|sub[ií]|baj[aá])(?![\p{L}\p{N}_]))/iu;
+const RE_EXPLICAR = /(?<![\p{L}\p{N}_])(?:habl[aá](?:me|nos)?|expl[ií]c[aá](?:me|nos)?|cont[aá](?:me|nos)?|describ[ií](?:me)?|resum[ií](?:me)?|detall[aá](?:me)?|le[eé](?:me|lo|la)?|sobre\s+el\s+archivo)(?![\p{L}\p{N}_])/iu;
+const RE_OBJETO_CODIGO = /(?<![\p{L}\p{N}_])(?:archivos?|carpetas?|repo(?:sitorio)?s?|c[oó]digo|scripts?|backend|frontend|[\w/-]+\.(?:js|mjs|kt|kts|java|py|sh|json|xml|md|ya?ml))(?![\p{L}\p{N}_])/iu;
 // Charla personal que menciona tecnología de pasada: se queda en la conversación normal.
 const RE_CHARLA_PERSONAL = /\b(me\s+(?:gusta|gustan|encanta|encantan|aburre|aburren|cansa|frustra)|odio|amo|extraño|estoy\s+(?:cansad[oa]|triste|content[oa]|feliz|estresad[oa])|qu[eé]\s+opin[aá]s|opin[aá]s|mi\s+(?:novia|esposa|mujer|familia|hijo|hija|mam[aá]|pap[aá])|soñ[eé]|dorm[ií]|pel[ií]cula|m[uú]sica)\b/i;
 
@@ -224,6 +226,11 @@ export function detectarSolicitudCodigo(mensaje, { repos = [], tieneJobReciente 
     const listaRepos = /\b(repos?|repositorios?)\b/i.test(texto) && /\b(qu[eé]|cu[aá]les|lista\w*|mostr\w*|mis|tengo|hay)\b/i.test(texto)
       && !/\b(commits?|push|pull|branch(?:es)?|ramas?|prs?|issues?|crear|creá|borrar|borrá|clonar|cloná)\b/i.test(texto);
     if (listaRepos) return { tipo: "listar_repos" };
+    return { tipo: "ejecutar", repo, prompt: texto };
+  }
+
+  // "hablame/explicame/contame/leé…" sobre un archivo, el código o el repo: hay que abrirlo, no contestar de memoria.
+  if (RE_EXPLICAR.test(texto) && RE_OBJETO_CODIGO.test(texto) && !personal) {
     return { tipo: "ejecutar", repo, prompt: texto };
   }
 

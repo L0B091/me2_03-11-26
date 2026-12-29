@@ -149,3 +149,13 @@ test("opencodeBridge ejecuta jobs rápidos, jobs en segundo plano y consulta /es
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("pedir que hable/explique un archivo o el repo abre el puente; la charla común no", () => {
+  const repos = [{ name: "me2_03-11-26" }];
+  for (const f of ["Hablame sobre el archivo de iniciativa conversacional", "explicame backend/server.js", "contame del repositorio", "resumime el código", "leé el archivo de alarmas"]) {
+    assert.equal(opencodeBridge.detectarSolicitudCodigo(f, { repos })?.tipo, "ejecutar", f);
+  }
+  for (const f of ["hablame de vos", "contame algo lindo", "explicame por qué llueve"]) {
+    assert.equal(opencodeBridge.detectarSolicitudCodigo(f, { repos }), null, f);
+  }
+});
