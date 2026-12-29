@@ -4,7 +4,7 @@ Rama: `memorias`. Trabajar de a un paso por vez: leer este archivo, hacer solo e
 
 - [x] 1. Backend: `backend/memoria/gestorMemorias.js` sobre `memoriaConversacional.js`. Listar, agregar, editar y borrar recuerdos uno por uno (nombre, ciudad, gustos, disgustos, hechos), con id estable, fecha, origen (yo o ME2) y escritura segura. Migrar los datos actuales sin perder nada. Tests.
 - [x] 2. Backend: `GET/POST /api/memorias` y `PATCH/DELETE /api/memorias/:id` con `requireAuth`. El usuario sale siempre de la sesión, nunca del body. Validar largo y tipo. Sin exigir Premium. Test: un usuario no ve ni toca lo de otro.
-- [ ] 3. Backend: un recuerdo borrado no vuelve por el historial, `memoriaPersistente` ni la sincronización con el celular. Tests.
+- [x] 3. Backend: un recuerdo borrado no vuelve por el historial, `memoriaPersistente` ni la sincronización con el celular. Tests.
 - [ ] 4. Gestión autónoma, activa por defecto en `orquestador/orquestadorChat.js`: tras cada mensaje mío, el modelo local decide si agrega, corrige o borra un recuerdo, aunque no use frases fijas. JSON validado; si es inválido, no toca nada. Corre después de responder, para no demorar el chat. Sin duplicados, claves, tarjetas ni datos pasajeros. Tests.
 - [ ] 5. Si pido recordar, corregir o borrar algo, se hace antes de contestar y solo confirma si salió bien; si es ambiguo, pregunta. El siguiente mensaje y las notificaciones usan lo actualizado. Test de punta a punta: cuento un dato sin decir "recordá", lo usa, lo corrijo, lo borro y no vuelve.
 - [ ] 6. Android: métodos de `/api/memorias` en `Me2BackendClient.kt`, con la misma autenticación o `X-ME2-Device-Id` que el resto. Tests.

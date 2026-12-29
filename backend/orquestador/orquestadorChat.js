@@ -11,6 +11,7 @@ import historialConversacion from "../memoria/historialConversacion.js";
 import registrarActividad from "../memoria/registrarActividad.js";
 import guardia from "../seguridad/guardiaInstrucciones.js";
 import memoriaConversacional from "../memoria/memoriaConversacional.js";
+import gestorMemorias from "../memoria/gestorMemorias.js";
 import { geocodificar } from "../api/geocoding.js";
 import datosUsuario from "../memoria/datosUsuario.js";
 import dolphinClient from "../llm/dolphinClient.js";
@@ -296,6 +297,14 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     ? normalizarMemoriaLocal(contexto.memoriaLocal)
     : null;
   const persistirEnServidor = !memoriaLocal || memoriaLocal.source !== "android_local_primary";
+  // Copias viejas que el teléfono todavía manda: lo borrado en el servidor no se usa ni se re-guarda.
+  if (memoriaLocal && userId && userId !== "anonimo") {
+    const vigente = m => typeof m?.text === "string" && !gestorMemorias.esTextoBorrado(userId, m.text);
+    memoriaLocal.persistentMemories = memoriaLocal.persistentMemories.filter(vigente);
+    memoriaLocal.importantMemories = memoriaLocal.importantMemories.filter(vigente);
+    memoriaLocal.gustos = gestorMemorias.filtrarLista(userId, "gustos", memoriaLocal.gustos);
+    memoriaLocal.disgustos = gestorMemorias.filtrarLista(userId, "disgustos", memoriaLocal.disgustos);
+  }
 
   // [ESTADO EN VIVO] barra de estado del chat principal (GET /chat/status).
   marcarEtapa("memoria");
@@ -366,6 +375,9 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     };
     if (memoriaHechos.ubicacion && !memoriaHechos.ciudad) memoriaHechos.ciudad = memoriaHechos.ubicacion.ciudad || null;
   }
+  // Lo borrado no vuelve por la sincronización con el celular (memoriaLocal) ni por el espejo en disco.
+  memoriaHechos = gestorMemorias.filtrarMemoria(userId, memoriaHechos);
+  if (memoriaLocalDelta) memoriaLocalDelta = gestorMemorias.filtrarDelta(userId, memoriaLocalDelta);
 
   // Premium + modo adulto: solo estado/gate como HECHOS (el LLM redacta oferta, rechazo, link y palabra clave)
   let premium = premiumManager.obtenerEstado(userId);
@@ -439,7 +451,7 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     try {
       onboarding = await perfilBasico.procesar(userId, mensajeUsuario, { characterName, memoriaLocal });
       characterName = onboarding.characterName || characterName;
-      memoriaHechos = { ...memoriaHechos, ...onboarding.memoria, hechos: memoriaHechos.hechos };
+      memoriaHechos = gestorMemorias.filtrarMemoria(userId, { ...memoriaHechos, ...onboarding.memoria, hechos: memoriaHechos.hechos });
     } catch (error) {
       console.error("Error en onboarding:", error.message);
     }
@@ -807,8 +819,10 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     }
   }
 
+  if (memoriaLocalDelta) memoriaLocalDelta = gestorMemorias.filtrarDelta(userId, memoriaLocalDelta);
   return {
     respuesta,
+    memoriasBorradas: userId && userId !== "anonimo" ? gestorMemorias.leerBorrados(userId) : [],
     llmDisponible: Boolean(respuesta || media || imagenGenerada || gifUrl),
     formato: formato.formato,
     expresion: EXPRESION_NEUTRA,

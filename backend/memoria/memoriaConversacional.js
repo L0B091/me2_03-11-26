@@ -4,6 +4,7 @@
 // persiste en backend/data/memoria_llm/<userId>.json (sobrevive reinicios).
 import storage from "../utils/jsonStorage.js";
 import datosUsuario from "./datosUsuario.js";
+import * as tomb from "./tombstonesMemorias.js";
 
 const NAMESPACE = "memoria_llm";
 const MAX_HECHOS = 100;
@@ -80,15 +81,23 @@ export function registrar(userId, mensaje) {
   if (!userId) return { cambios: false, memoria: null };
   const nuevos = extraerHechos(mensaje);
   const actual = obtener(userId);
+  // Lo que el usuario borró no vuelve a entrar por la extracción automática del mensaje ni por copias viejas.
+  const borrados = tomb.sanearBorrados(actual.recuerdosBorrados);
+  if (nuevos.nombre && tomb.coincideCategoria(borrados, "nombre", nuevos.nombre)) nuevos.nombre = null;
+  if (nuevos.ciudad && tomb.coincideCategoria(borrados, "ciudad", nuevos.ciudad)) nuevos.ciudad = null;
+  nuevos.gustos = tomb.filtrarLista(borrados, "gustos", nuevos.gustos);
+  nuevos.disgustos = tomb.filtrarLista(borrados, "disgustos", nuevos.disgustos);
+  nuevos.hechos = nuevos.hechos.filter(h => h && !tomb.coincideCategoria(borrados, "hechos", h));
+  const actualLimpio = tomb.filtrarMemoria(borrados, actual);
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: process.env.ME2_TZ || "America/Argentina/Buenos_Aires" });
   nuevos.hechos = nuevos.hechos.filter(Boolean).map(h => `${h} (dicho el ${hoy})`);
   const memoria = {
     ...actual,
-    nombre: nuevos.nombre || actual.nombre,
-    ciudad: nuevos.ciudad || actual.ciudad,
-    gustos: unicos([...actual.gustos.filter(g => !nuevos.disgustos.includes(g)), ...nuevos.gustos]),
-    disgustos: unicos([...actual.disgustos.filter(g => !nuevos.gustos.includes(g)), ...nuevos.disgustos]),
-    hechos: unicos([...actual.hechos, ...nuevos.hechos], MAX_HECHOS)
+    nombre: nuevos.nombre || actualLimpio.nombre,
+    ciudad: nuevos.ciudad || actualLimpio.ciudad,
+    gustos: unicos([...actualLimpio.gustos.filter(g => !nuevos.disgustos.includes(g)), ...nuevos.gustos]),
+    disgustos: unicos([...actualLimpio.disgustos.filter(g => !nuevos.gustos.includes(g)), ...nuevos.disgustos]),
+    hechos: unicos([...actualLimpio.hechos, ...nuevos.hechos], MAX_HECHOS)
   };
   const cambios = JSON.stringify(memoria) !== JSON.stringify(actual);
   if (cambios) {

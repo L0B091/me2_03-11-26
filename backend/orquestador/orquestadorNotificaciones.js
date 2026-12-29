@@ -6,6 +6,7 @@ import { validarConfiguracion, instanteLocal } from "../modulos/interaccion/perf
 import noticiasApi from "../api/noticias.js";
 import dolphinClient from "../llm/dolphinClient.js";
 import memoriaConversacional from "../memoria/memoriaConversacional.js";
+import gestorMemorias from "../memoria/gestorMemorias.js";
 import historialConversacion from "../memoria/historialConversacion.js";
 import datosUsuario from "../memoria/datosUsuario.js";
 import contextoLLM from "./contextoLLM.js";
@@ -109,11 +110,11 @@ export function validarSolicitudIniciativa(body) {
 // Genera el mensaje de iniciativa con el LLM usando solo contexto factual
 // (gustos, noticias, clima, agenda, motivo del evento). Sin plantillas.
 export async function generarIniciativaLLM(iniciativa, memoriaLocal = {}, userId = null) {
-  const memoria = userId ? memoriaConversacional.obtener(userId) : {};
+  const memoria = userId ? gestorMemorias.filtrarMemoria(userId, memoriaConversacional.obtener(userId)) : {};
   const herramientas = await contextoLLM.obtenerHerramientas(userId, { memoria });
   const extras = [
     ...(memoriaLocal.persistentMemories || []), ...(memoriaLocal.importantMemories || [])
-  ].map(m => m?.text).filter(Boolean);
+  ].map(m => m?.text).filter(t => typeof t === "string" && t && !(userId && gestorMemorias.esTextoBorrado(userId, t)));
   const contexto = contextoLLM.construirMensajeContexto({
     herramientas,
     memoria: { ...memoria, hechos: [...(memoria.hechos || []), ...extras] },
@@ -343,9 +344,17 @@ export async function evaluarAutonomia(body, opciones = {}) {
   const eventosTelefono = calendarioApi.normalizarEventosTelefono(solicitud.memoriaLocal?.calendario);
   const calendarioTelefono = eventosTelefono ? async uid => calendarioApi.agendaCombinada(uid, eventosTelefono, { ahora }) : null;
   // Cliente con memoria local primaria (Android): sus gustos/ubicación viajan en memoriaLocal y se suman a lo del servidor.
-  const memoriaGuardada = memoriaConversacional.obtener(solicitud.userId);
+  const memoriaGuardada = gestorMemorias.filtrarMemoria(solicitud.userId, memoriaConversacional.obtener(solicitud.userId));
+  if (Array.isArray(solicitud.memoriaLocal?.persistentMemories) || Array.isArray(solicitud.memoriaLocal?.importantMemories)) {
+    const limpio = m => typeof m?.text === "string" && m.text.trim() && !gestorMemorias.esTextoBorrado(solicitud.userId, m.text);
+    solicitud.memoriaLocal = {
+      ...solicitud.memoriaLocal,
+      ...(Array.isArray(solicitud.memoriaLocal.persistentMemories) ? { persistentMemories: solicitud.memoriaLocal.persistentMemories.filter(limpio) } : {}),
+      ...(Array.isArray(solicitud.memoriaLocal.importantMemories) ? { importantMemories: solicitud.memoriaLocal.importantMemories.filter(limpio) } : {})
+    };
+  }
   const gustosLocales = Array.isArray(solicitud.memoriaLocal?.gustos)
-    ? solicitud.memoriaLocal.gustos.filter(g => typeof g === "string" && g.trim().length >= 2 && g.length <= 60).map(g => g.trim().toLowerCase()).slice(-30)
+    ? gestorMemorias.filtrarLista(solicitud.userId, "gustos", solicitud.memoriaLocal.gustos).filter(g => typeof g === "string" && g.trim().length >= 2 && g.length <= 60).map(g => g.trim().toLowerCase()).slice(-30)
     : [];
   const memoriaServidor = {
     ...memoriaGuardada,

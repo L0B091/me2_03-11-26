@@ -627,7 +627,7 @@ function responderErrorMemoria(res, error) {
 }
 
 app.get("/api/memorias", requireAuth, (req, res) => {
-  res.json({ ok: true, data: gestorMemorias.listar(req.auth.userId) });
+  res.json({ ok: true, data: gestorMemorias.listar(req.auth.userId), borrados: gestorMemorias.borrados(req.auth.userId) });
 });
 
 app.post("/api/memorias", requireAuth, (req, res) => {

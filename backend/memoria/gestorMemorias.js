@@ -4,8 +4,15 @@
 // Vive sobre memoriaConversacional.js: guarda la lista en `recuerdos` dentro de
 // backend/data/memoria_llm/<userId>.json y mantiene espejados los campos
 // históricos (nombre, ciudad, gustos, disgustos, hechos) para no romper al resto.
+// Los borrados quedan como tombstones (`recuerdosBorrados`) para que no vuelvan
+// por el historial, memoriaPersistente ni la sincronización con el celular.
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import storage from "../utils/jsonStorage.js";
 import memoriaConversacional from "./memoriaConversacional.js";
+import datosUsuario from "./datosUsuario.js";
+import * as tomb from "./tombstonesMemorias.js";
 
 export const CATEGORIAS = ["nombre", "ciudad", "gustos", "disgustos", "hechos"];
 export const ORIGENES = ["yo", "ME2"];
@@ -147,19 +154,68 @@ function igualLista(a, b) {
   return JSON.stringify(Array.isArray(a) ? a : []) === JSON.stringify(Array.isArray(b) ? b : []);
 }
 
+function espiarPerfil(legacy) {
+  return {
+    nombre: legacy.nombre ?? null,
+    gustos: Array.isArray(legacy.gustos) ? legacy.gustos : []
+  };
+}
+
+// Mantiene sincronizada la ficha del usuario (datosUsuario dentro de memoriaPersistente).
+function sincronizarPerfil(userId, anterior, nuevo) {
+  try {
+    const cambioNombre = (anterior.nombre ?? null) !== (nuevo.nombre ?? null);
+    const quitados = anterior.gustos.filter(g => !nuevo.gustos.some(x => clave(x) === clave(g)));
+    const agregados = nuevo.gustos.filter(g => !anterior.gustos.some(x => clave(x) === clave(g)));
+    if (!cambioNombre && !quitados.length && !agregados.length) return;
+    datosUsuario.sincronizarMemorias(userId, {
+      ...(cambioNombre ? { nombre: nuevo.nombre ?? null } : {}),
+      gustosAgregados: agregados,
+      gustosQuitados: quitados
+    });
+  } catch (error) {
+    console.error("[gestorMemorias] datosUsuario:", error.message);
+  }
+}
+
+function guardar(userId, recuerdos, borrados, perfilAnterior) {
+  const legacy = espiarLegacy(recuerdos);
+  memoriaConversacional.actualizarCampos(userId, {
+    recuerdos: ordenar(recuerdos),
+    recuerdosBorrados: tomb.sanearBorrados(borrados),
+    ...legacy
+  });
+  if (perfilAnterior) sincronizarPerfil(userId, perfilAnterior, espiarPerfil(legacy));
+  return legacy;
+}
+
 // Lee, migra/reconcilia con los campos históricos y persiste si cambió algo.
 function cargar(userId, { escribir = true } = {}) {
-  if (!userId) return { recuerdos: [], memoria: null, cambio: false };
+  if (!userId) return { recuerdos: [], borrados: [], memoria: null, cambio: false };
   const actual = memoriaConversacional.obtener(userId);
   const porDefecto = isoValido(actual.actualizado, new Date().toISOString());
-  let recuerdos = sanearRecuerdos(actual.recuerdos, porDefecto);
-  let cambio = !Array.isArray(actual.recuerdos);
+  const borrados = tomb.sanearBorrados(actual.recuerdosBorrados);
+  let cambio = !Array.isArray(actual.recuerdos) || !Array.isArray(actual.recuerdosBorrados);
+  const perfilAnterior = espiarPerfil({
+    nombre: typeof actual.nombre === "string" ? actual.nombre : null,
+    gustos: Array.isArray(actual.gustos) ? actual.gustos : []
+  });
+
+  // Un recuerdo ya borrado nunca se lista, aunque haya quedado una copia vieja en disco.
+  let recuerdos = sanearRecuerdos(actual.recuerdos, porDefecto).filter(r => {
+    if (tomb.coincideCategoria(borrados, r.categoria, r.valor)) {
+      cambio = true;
+      return false;
+    }
+    return true;
+  });
 
   const agregarMigrado = (categoria, valor, fecha) => {
     const v = limpiar(valor);
     if (!v) return;
     let limpio;
     try { limpio = normalizarValor(categoria, v); } catch { return; }
+    if (tomb.coincideCategoria(borrados, categoria, limpio)) return;
     recuerdos.push({
       id: idMigrado(categoria, limpio),
       categoria,
@@ -182,6 +238,8 @@ function cargar(userId, { escribir = true } = {}) {
       }
       continue;
     }
+    // Copia vieja de algo borrado: se ignora y no pisa el valor vigente (la escritura limpia el campo histórico).
+    if (tomb.coincideCategoria(borrados, cat, legacy)) continue;
     if (!existentes.length) {
       agregarMigrado(cat, legacy, porDefecto);
     } else if (!existentes.some(r => clave(r.valor) === clave(legacy))) {
@@ -202,6 +260,7 @@ function cargar(userId, { escribir = true } = {}) {
       if (!e.valor) continue;
       let valor;
       try { valor = normalizarValor(cat, e.valor); } catch { continue; }
+      if (tomb.coincideCategoria(borrados, cat, valor)) continue;
       const k = clave(valor);
       if (!deseados.has(k)) deseados.set(k, { valor, fecha: e.fecha });
     }
@@ -245,15 +304,30 @@ function cargar(userId, { escribir = true } = {}) {
 
   let memoria = actual;
   if (cambio && escribir) {
-    memoria = memoriaConversacional.actualizarCampos(userId, { recuerdos, ...legacy });
+    memoria = memoriaConversacional.actualizarCampos(userId, {
+      recuerdos,
+      recuerdosBorrados: borrados,
+      ...legacy
+    });
+    sincronizarPerfil(userId, perfilAnterior, espiarPerfil(legacy));
   } else if (cambio) {
-    memoria = { ...actual, recuerdos, ...legacy };
+    memoria = { ...actual, recuerdos, recuerdosBorrados: borrados, ...legacy };
   }
-  return { recuerdos, memoria, cambio };
+  return { recuerdos, borrados, memoria, cambio };
 }
 
 function porId(recuerdos, id) {
   return recuerdos.find(r => r.id === id) || null;
+}
+
+function sinBorrado(borrados, categoria, valor) {
+  const k = tomb.normalizarTexto(valor);
+  return borrados.filter(b => !(b.categoria === categoria && tomb.normalizarTexto(b.valor) === k));
+}
+
+function conBorrado(borrados, categoria, valor) {
+  const limpios = sinBorrado(borrados, categoria, valor);
+  return [...limpios, { categoria, valor: limpiar(valor), fecha: new Date().toISOString() }];
 }
 
 export function listar(userId) {
@@ -272,19 +346,26 @@ export function agregar(userId, datos = {}) {
   const categoria = normalizarCategoria(datos.categoria);
   const valor = normalizarValor(categoria, datos.valor);
   const origen = normalizarOrigen(datos.origen, "yo");
-  const { recuerdos } = cargar(userId);
+  const { recuerdos, borrados, memoria } = cargar(userId);
+  // Alta explícita: si antes se había borrado ese mismo valor, vuelve a valer.
+  const borradosLimpios = sinBorrado(borrados, categoria, valor);
   const repetido = recuerdos.find(r => r.categoria === categoria && clave(r.valor) === clave(valor));
-  if (repetido) return { ...repetido };
+  if (repetido) {
+    if (borradosLimpios.length !== borrados.length) {
+      guardar(userId, recuerdos, borradosLimpios, espiarPerfil({ nombre: memoria.nombre ?? null, gustos: memoria.gustos || [] }));
+    }
+    return { ...repetido };
+  }
   const ahora = new Date().toISOString();
   const recuerdo = { id: nuevoId(), categoria, valor, origen, fecha: ahora, actualizado: ahora };
   recuerdos.push(recuerdo);
-  memoriaConversacional.actualizarCampos(userId, { recuerdos: ordenar(recuerdos), ...espiarLegacy(recuerdos) });
+  guardar(userId, recuerdos, borradosLimpios, espiarPerfil({ nombre: memoria.nombre ?? null, gustos: memoria.gustos || [] }));
   return { ...recuerdo };
 }
 
 export function editar(userId, id, cambios = {}) {
   if (!userId) return null;
-  const { recuerdos } = cargar(userId);
+  const { recuerdos, borrados, memoria } = cargar(userId);
   const recuerdo = porId(recuerdos, String(id));
   if (!recuerdo) return null;
   const categoria = cambios.categoria !== undefined ? normalizarCategoria(cambios.categoria) : recuerdo.categoria;
@@ -294,22 +375,29 @@ export function editar(userId, id, cambios = {}) {
   if (choca) throw errorValidacion("Ya existe un recuerdo igual en esa categoría", "MEMORIA_DUPLICADA");
   const cambio = categoria !== recuerdo.categoria || valor !== recuerdo.valor || origen !== recuerdo.origen;
   if (cambio) {
+    let nuevosBorrados = borrados;
+    // Corregir un recuerdo borra el valor viejo: no tiene que volver por ningún lado.
+    if (categoria !== recuerdo.categoria || clave(valor) !== clave(recuerdo.valor)) {
+      nuevosBorrados = conBorrado(nuevosBorrados, recuerdo.categoria, recuerdo.valor);
+    }
+    nuevosBorrados = sinBorrado(nuevosBorrados, categoria, valor);
     recuerdo.categoria = categoria;
     recuerdo.valor = valor;
     recuerdo.origen = origen;
     recuerdo.actualizado = new Date().toISOString();
-    memoriaConversacional.actualizarCampos(userId, { recuerdos: ordenar(recuerdos), ...espiarLegacy(recuerdos) });
+    guardar(userId, recuerdos, nuevosBorrados, espiarPerfil({ nombre: memoria.nombre ?? null, gustos: memoria.gustos || [] }));
   }
   return { ...recuerdo };
 }
 
 export function borrar(userId, id) {
   if (!userId) return false;
-  const { recuerdos } = cargar(userId);
+  const { recuerdos, borrados, memoria } = cargar(userId);
   const recuerdo = porId(recuerdos, String(id));
   if (!recuerdo) return false;
   const restantes = recuerdos.filter(r => r !== recuerdo);
-  memoriaConversacional.actualizarCampos(userId, { recuerdos: ordenar(restantes), ...espiarLegacy(restantes) });
+  const nuevosBorrados = conBorrado(borrados, recuerdo.categoria, recuerdo.valor);
+  guardar(userId, restantes, nuevosBorrados, espiarPerfil({ nombre: memoria.nombre ?? null, gustos: memoria.gustos || [] }));
   return true;
 }
 
@@ -319,4 +407,45 @@ export function migrar(userId) {
   return cargar(userId).recuerdos.map(r => ({ ...r }));
 }
 
-export default { CATEGORIAS, ORIGENES, listar, obtener, agregar, editar, borrar, migrar };
+// Lista de recuerdos borrados (tombstones). Leer no crea archivos.
+export function leerBorrados(userId) {
+  if (!userId) return [];
+  try {
+    const archivo = path.join(storage.DATA_DIR, "memoria_llm", `${storage.sanitizeId(String(userId))}.json`);
+    if (!fs.existsSync(archivo)) return [];
+    const raw = JSON.parse(fs.readFileSync(archivo, "utf8"));
+    return tomb.sanearBorrados(raw?.recuerdosBorrados);
+  } catch {
+    return [];
+  }
+}
+
+export function borrados(userId) {
+  if (!userId) return [];
+  return cargar(userId).borrados.map(b => ({ ...b }));
+}
+
+export function esBorrado(userId, categoria, valor) {
+  return tomb.coincideCategoria(leerBorrados(userId), categoria, valor);
+}
+
+export function esTextoBorrado(userId, texto) {
+  return tomb.coincideTexto(leerBorrados(userId), texto);
+}
+
+export function filtrarMemoria(userId, memoria) {
+  return tomb.filtrarMemoria(leerBorrados(userId), memoria);
+}
+
+export function filtrarDelta(userId, delta) {
+  return tomb.filtrarDelta(leerBorrados(userId), delta);
+}
+
+export function filtrarLista(userId, categoria, lista) {
+  return tomb.filtrarLista(leerBorrados(userId), categoria, lista);
+}
+
+export default {
+  CATEGORIAS, ORIGENES, listar, obtener, agregar, editar, borrar, migrar,
+  borrados, leerBorrados, esBorrado, esTextoBorrado, filtrarMemoria, filtrarDelta, filtrarLista
+};

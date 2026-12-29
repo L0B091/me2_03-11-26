@@ -500,10 +500,43 @@ function reset(userId) {
   );
 }
 
+/**
+ * Espeja en la ficha del usuario (guardada dentro de memoriaPersistente) los cambios
+ * de nombre/gustos hechos en el gestor de memorias: así un recuerdo borrado tampoco
+ * reaparece por el perfil ni por memoriaPersistente.
+ */
+function sincronizarMemorias(userId, cambios = {}) {
+  if (!userId) return null;
+  const registro = obtenerRegistro(userId);
+  if (!registro || !registro.usuario) return null;
+
+  const usuario = normalizarUsuario(userId, registro.usuario);
+  if (typeof cambios.nombre === "string") {
+    usuario.identidad.nombre = cambios.nombre;
+    usuario.identidad.apodo = cambios.nombre;
+  } else if (cambios.nombre === null) {
+    usuario.identidad.nombre = null;
+    usuario.identidad.apodo = null;
+  }
+
+  const quitar = new Set((cambios.gustosQuitados || []).map(v => String(v).toLowerCase()));
+  if (quitar.size) usuario.intereses = usuario.intereses.filter(v => !quitar.has(String(v).toLowerCase()));
+  for (const gusto of cambios.gustosAgregados || []) {
+    if (typeof gusto === "string" && gusto && !usuario.intereses.some(v => String(v).toLowerCase() === gusto.toLowerCase())) {
+      usuario.intereses.push(gusto);
+    }
+  }
+
+  usuario.ultimaActualizacion = Date.now();
+  memoriaPersistente.actualizarPorClave(userId, CLAVE_USUARIO, { usuario });
+  return usuario;
+}
+
 export default {
   crear,
   obtener,
   actualizar,
   aprender,
+  sincronizarMemorias,
   reset
 };

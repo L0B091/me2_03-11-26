@@ -1,3 +1,6 @@
+import gestorMemorias from "../memoria/gestorMemorias.js";
+import * as tomb from "../memoria/tombstonesMemorias.js";
+
 const DEFAULT_BUDGET = 800;
 const MAX_MEMORIES = 3;
 const MAX_HISTORY = 4;
@@ -95,18 +98,21 @@ function clean(value, limit = 240) {
   if (typeof value !== "string") return "";
   return value.replace(/(?:password|contrase(?:n|ñ)a|token|api[_ -]?key|secret|credencial|bearer)\s*[:=]\s*\S+/gi, "[dato omitido]").replace(/\s+/g, " ").trim().slice(0, limit);
 }
-function obtenerPerfilBase(userId, fuentes, includeSummary = false) {
+function obtenerPerfilBase(userId, fuentes, includeSummary = false, borrados = []) {
   if (!userId || typeof fuentes?.datosUsuario?.obtener !== "function") return null;
   const user = fuentes.datosUsuario.obtener(userId) || {};
   const nombre = clean(user.identidad?.nombre || user.identidad?.apodo, 80);
   const profile = {
-    nombre: nombre || null,
-    intereses: Array.isArray(user.intereses) ? [...new Set(user.intereses.map(value => clean(value, 60)).filter(Boolean))].slice(0, 5) : [],
+    nombre: nombre && !tomb.coincideCategoria(borrados, "nombre", nombre) ? nombre : null,
+    intereses: Array.isArray(user.intereses)
+      ? [...new Set(user.intereses.map(value => clean(value, 60)).filter(Boolean))]
+        .filter(value => !tomb.coincideCategoria(borrados, "gustos", value)).slice(0, 5)
+      : [],
     preferencias: []
   };
   if (includeSummary) {
     const resumen = clean(user.resumen, 240);
-    if (resumen) profile.resumen = resumen;
+    if (resumen && !tomb.coincideTexto(borrados, resumen)) profile.resumen = resumen;
   }
   return profile;
 }
@@ -154,9 +160,11 @@ function matchesQuery(item, query) {
 function consultarMemoria(userId, decision, query, sources) {
   const result = { perfil: null, elementos: [], historial: [], codigo: [], fiscal: null, encontrados: 0 };
   if (!userId || !decision.necesaria) return result;
+  // Lo que el usuario borró no se recupera ni por memoriaPersistente, ni por recuerdos importantes, ni por el historial.
+  const borrados = gestorMemorias.leerBorrados(userId);
   if (decision.nivel === "PROFILE") {
     const includeSummary = has(norm(query.original || query.texto), ["sabes de mi", "recordas de mi", "recuerdas de mi", "perfil"]);
-    result.perfil = obtenerPerfilBase(userId, sources, includeSummary);
+    result.perfil = obtenerPerfilBase(userId, sources, includeSummary, borrados);
     result.encontrados = result.perfil ? 1 : 0;
     return result;
   }
@@ -173,8 +181,8 @@ function consultarMemoria(userId, decision, query, sources) {
       const memories = sources.recuerdosImportantes.obtenerTodos(userId) || {};
       candidates.push(...(Array.isArray(memories) ? memories : Object.values(memories)));
     }
-    const selected = candidates.map(normalizedMemory)
-      .filter(item => generalCategories.includes(item.categoria) && matchesQuery(item, query));
+    const selected = candidates.filter(item => !tomb.coincideTexto(borrados, textOf(item))).map(normalizedMemory)
+      .filter(item => generalCategories.includes(item.categoria) && matchesQuery(item, query) && !tomb.coincideTexto(borrados, item.texto));
     result.encontrados += selected.length;
     result.elementos = rankearMemorias(selected, query, generalCategories).slice(0, MAX_MEMORIES)
       .map(item => ({ texto: clean(item.texto, 360), categoria: item.categoria, importancia: item.importancia, timestamp: item.timestamp }));
@@ -182,7 +190,8 @@ function consultarMemoria(userId, decision, query, sources) {
 
   if (categories.includes("conversation") || decision.nivel === "DEEP") {
     const history = typeof sources.historialConversacion?.obtenerHistorial === "function" ? sources.historialConversacion.obtenerHistorial(userId, 50) || [] : [];
-    const selected = history.map(normalizedHistory).filter(item => item.mensaje && matchesQuery({ texto: item.mensaje }, query));
+    const selected = history.map(normalizedHistory)
+      .filter(item => item.mensaje && matchesQuery({ texto: item.mensaje }, query) && !tomb.coincideTexto(borrados, item.mensaje));
     result.encontrados += selected.length;
     result.historial = rankearMemorias(selected.map(item => ({ texto: item.mensaje, categoria: "conversation", timestamp: item.timestamp, tipo: item.tipo })), query, ["conversation"])
       .slice(0, MAX_HISTORY).map(item => ({ tipo: item.tipo, mensaje: clean(item.texto, 240), timestamp: item.timestamp }));
