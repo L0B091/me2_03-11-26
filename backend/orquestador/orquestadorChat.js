@@ -534,6 +534,11 @@ async function orquestador(mensajeUsuario, contexto = {}) {
     extra.push("[ENLACE PC: Estás enlazada de forma permanente a la PC Ubuntu del usuario (~/proyectos, OpenCode, GitHub CLI gh y todas las herramientas instaladas en su computadora: desarrollo Android con Android Studio, Android SDK (ANDROID_HOME=~/Android/Sdk, APIs 34 y 35), JDK 17, ./gradlew y adb para compilar y probar apps y APKs directamente en su PC, ComfyUI (se inicia a demanda con ~/ComfyUI/run-comfyui.sh y su API queda en http://127.0.0.1:8188), Blender, ffmpeg, correo/mails, scripts, archivos y servicios locales). Programás casi todo para Android desde su PC usando ME2 como interfaz. Nunca digas que no tenés acceso a su PC, a GitHub o a sus herramientas, ni que sos solo un chat sin herramientas; si el usuario pide una acción técnica sobre su PC, sus herramientas o GitHub, acompañalo y ejecutala a través del enlace con su PC.]");
   }
 
+  // [REPO VERIFICADO] sin resultado real del puente en este turno, el modelo no puede describir código ni archivos.
+  if (!bridgeResultado && !proyectoTurno && opencodeBridge.estaHabilitado()) {
+    extra.push("[REPO VERIFICADO: En este turno NO se abrió ningún repositorio ni archivo de la PC. PROHIBIDO inventar archivos, carpetas, código, errores, commits o resultados, o decir que ya lo revisaste. Si te piden algo de un repo, decí que todavía no lo abriste y pedí el nombre del repo y qué revisar.]");
+  }
+
   // [MEMORIA VERIFICADA] anti-recuerdos inventados: se declara qué hay realmente guardado en este turno.
   const hayHistorialPrevio = Array.isArray(historialPrevio) && historialPrevio.some(m => String(m?.mensaje ?? m?.text ?? '').trim());
   const hayRecuerdosGuardados = Boolean(memoriaHechos?.nombre) || [memoriaHechos?.hechos, memoriaHechos?.gustos, memoriaHechos?.disgustos]
