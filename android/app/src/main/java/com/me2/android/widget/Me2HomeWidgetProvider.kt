@@ -22,49 +22,47 @@ import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
 /**
- * Widget circular ME2 HD: 36 clips secuenciales (3 minutos completos) x 30 cuadros WebP circulares 360x360
- * a 6 fps exactos (167 ms), cargados con RemoteViews.setImageViewResource (sin limite Binder, maxima nitidez).
- * Encima, una capa fija con anillo teal + aura 360° + vinieta inferior; abajo, hora (TextClock) y temperatura
- * (Open-Meteo / cache de ME2). Rota secuencialmente entre los 36 clips cada ~2 min, al tocar el widget y en
- * cada actualizacion del sistema.
+ * Widget circular ME2: acciones aprobadas (musica y las que se agreguen) reproducidas en orden fijo
+ * entrada, var1..varN, salida, en bucle a 6 fps mientras la pantalla esta encendida. Ver [WidgetPlayback].
+ * Encima, capa fija con anillo teal + aura + vinieta inferior; abajo, hora (TextClock) y temperatura.
  */
 class Me2HomeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetIds.forEachIndexed { i, id -> updateOne(context, appWidgetManager, id, advance = i == 0) }
-        scheduleRotation(context)
+        WidgetPlayback.registerScreenReceiver(context.applicationContext)
+        appWidgetIds.forEach { id -> updateOne(context, appWidgetManager, id) }
+        WidgetPlayback.refresh(context)
         refreshWeatherAsync(context, null)
     }
 
     override fun onEnabled(context: Context) {
-        scheduleRotation(context)
+        WidgetPlayback.registerScreenReceiver(context.applicationContext)
     }
 
     override fun onDisabled(context: Context) {
-        cancelRotation(context)
+        WidgetPlayback.stop(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) return
         when (intent.action) {
-            ACTION_PINNED -> { refreshAll(context); scheduleRotation(context); refreshWeatherAsync(context, null) }
-            ACTION_ROTATE -> {
-                rotateAll(context)
-                refreshWeatherAsync(context, null)
-            }
+            ACTION_PINNED -> { WidgetPlayback.refresh(context); refreshWeatherAsync(context, null) }
+            WidgetPlayback.ACTION_STEP -> WidgetPlayback.onStep(context)
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                if (placedIds(context).isNotEmpty()) { scheduleRotation(context); refreshAll(context); refreshWeatherAsync(context, null) }
+                if (placedIds(context).isNotEmpty()) {
+                    WidgetPlayback.registerScreenReceiver(context.applicationContext)
+                    WidgetPlayback.refresh(context); refreshWeatherAsync(context, null)
+                }
             }
         }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        updateOne(context, manager, appWidgetId, advance = false)
+        updateOne(context, manager, appWidgetId)
     }
 
     companion object {
         const val ACTION_PINNED = "com.me2.android.widget.PINNED"
-        const val ACTION_ROTATE = "com.me2.android.widget.ROTATE_GIF"
         const val EXTRA_FROM_WIDGET = "com.me2.android.widget.FROM_WIDGET"
 
         /** Llamar desde MainActivity cuando se abre desde el widget: avanza al siguiente clip HD. */
@@ -72,10 +70,9 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             if (intent?.getBooleanExtra(EXTRA_FROM_WIDGET, false) != true) return
             intent.removeExtra(EXTRA_FROM_WIDGET)
             val app = activity.applicationContext
-            thread(name = "me2-widget-rotate") { runCatching { rotateAll(app) } }
+            // El toque abre ME2; la secuencia del widget sigue su curso sin saltos.
         }
 
-        const val ROTATE_EVERY_MS = 2 * 60 * 1000L
         /** Presupuesto de referencia para bitmaps sobre Binder (< 1 MB). */
         const val BITMAP_BUDGET_BYTES = 780_000
 
@@ -87,44 +84,15 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             R.id.widgetFrame24, R.id.widgetFrame25, R.id.widgetFrame26, R.id.widgetFrame27, R.id.widgetFrame28, R.id.widgetFrame29
         )
 
+        fun hasWidgets(context: Context) = placedIds(context).isNotEmpty()
+
         private fun placedIds(context: Context): IntArray =
             runCatching { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, Me2HomeWidgetProvider::class.java)) }
                 .getOrDefault(IntArray(0))
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            placedIds(context).forEach { updateOne(context, manager, it, advance = false) }
-        }
-
-        fun rotateAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = placedIds(context)
-            if (ids.isEmpty()) { cancelRotation(context); return }
-            ids.forEachIndexed { i, id -> updateOne(context, manager, id, advance = i == 0) }
-        }
-
-        private fun rotationIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
-            context, 71,
-            Intent(context, Me2HomeWidgetProvider::class.java).setAction(ACTION_ROTATE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        /** Alarma inexacta cada ~2 min (no despierta el telefono dormido); solo mientras haya widget colocado. */
-        fun scheduleRotation(context: Context) {
-            runCatching {
-                if (placedIds(context).isEmpty()) return
-                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                am.setInexactRepeating(
-                    AlarmManager.ELAPSED_REALTIME,
-                    SystemClock.elapsedRealtime() + ROTATE_EVERY_MS,
-                    ROTATE_EVERY_MS,
-                    rotationIntent(context)
-                )
-            }
-        }
-
-        fun cancelRotation(context: Context) {
-            runCatching { (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(rotationIntent(context)) }
+            placedIds(context).forEach { updateOne(context, manager, it) }
         }
 
         /** Refresca la temperatura en segundo plano si falta o tiene mas de 30 min, y repinta el widget. */
@@ -188,7 +156,7 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
             return minOf(wantedPx, maxSide, 220).coerceAtLeast(96)
         }
 
-        fun updateOne(context: Context, manager: AppWidgetManager, appWidgetId: Int, advance: Boolean = false) {
+        fun updateOne(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
             val storage = SessionStorage(context)
             val views = RemoteViews(context.packageName, R.layout.widget_me2_home)
             if (!storage.isHomeWidgetEnabled()) {
@@ -211,8 +179,9 @@ class Me2HomeWidgetProvider : AppWidgetProvider() {
                 (square.padH * density).toInt(), (square.padV * density).toInt(),
                 (square.padH * density).toInt(), (square.padV * density).toInt()
             )
-            val frameResIds = WidgetHdClips.framesForWidget(context, advance)
+            val (frameResIds, animate) = WidgetPlayback.currentFrames(context)
             applyFrameResources(views, frameResIds)
+            views.setBoolean(R.id.widgetFlipper, "setAutoStart", animate)
             val overlaySide = (square.side * density).toInt().coerceIn(160, 320)
             views.setImageViewBitmap(R.id.widgetOverlay, WidgetFrameArt.renderOverlay(overlaySide))
             positionInfo(context, views, square.side)

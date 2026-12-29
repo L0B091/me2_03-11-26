@@ -24,7 +24,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f00"
+            android:src="@drawable/widget_musica_entrada_f00"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -33,7 +33,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f01"
+            android:src="@drawable/widget_musica_entrada_f01"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -42,7 +42,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f02"
+            android:src="@drawable/widget_musica_entrada_f02"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -51,7 +51,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f03"
+            android:src="@drawable/widget_musica_entrada_f03"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -60,7 +60,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f04"
+            android:src="@drawable/widget_musica_entrada_f04"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -69,7 +69,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f05"
+            android:src="@drawable/widget_musica_entrada_f05"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -78,7 +78,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f06"
+            android:src="@drawable/widget_musica_entrada_f06"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -87,7 +87,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f07"
+            android:src="@drawable/widget_musica_entrada_f07"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -96,7 +96,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f08"
+            android:src="@drawable/widget_musica_entrada_f08"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -105,7 +105,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f09"
+            android:src="@drawable/widget_musica_entrada_f09"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -114,7 +114,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f10"
+            android:src="@drawable/widget_musica_entrada_f10"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -123,7 +123,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f11"
+            android:src="@drawable/widget_musica_entrada_f11"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -132,7 +132,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f12"
+            android:src="@drawable/widget_musica_entrada_f12"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -141,7 +141,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f13"
+            android:src="@drawable/widget_musica_entrada_f13"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -150,7 +150,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f14"
+            android:src="@drawable/widget_musica_entrada_f14"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -159,7 +159,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f15"
+            android:src="@drawable/widget_musica_entrada_f15"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -168,7 +168,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f16"
+            android:src="@drawable/widget_musica_entrada_f16"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -177,7 +177,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f17"
+            android:src="@drawable/widget_musica_entrada_f17"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -186,7 +186,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f18"
+            android:src="@drawable/widget_musica_entrada_f18"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -195,7 +195,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f19"
+            android:src="@drawable/widget_musica_entrada_f19"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -204,7 +204,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f20"
+            android:src="@drawable/widget_musica_entrada_f20"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -213,7 +213,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f21"
+            android:src="@drawable/widget_musica_entrada_f21"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -222,7 +222,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f22"
+            android:src="@drawable/widget_musica_entrada_f22"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -231,7 +231,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f23"
+            android:src="@drawable/widget_musica_entrada_f23"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -240,7 +240,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f24"
+            android:src="@drawable/widget_musica_entrada_f24"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -249,7 +249,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f25"
+            android:src="@drawable/widget_musica_entrada_f25"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -258,7 +258,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f26"
+            android:src="@drawable/widget_musica_entrada_f26"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -267,7 +267,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f27"
+            android:src="@drawable/widget_musica_entrada_f27"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -276,7 +276,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f28"
+            android:src="@drawable/widget_musica_entrada_f28"
             android:contentDescription="@string/app_name" />
 
         <ImageView
@@ -285,7 +285,7 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_c01_f29"
+            android:src="@drawable/widget_musica_entrada_f29"
             android:contentDescription="@string/app_name" />
     </ViewFlipper>
 

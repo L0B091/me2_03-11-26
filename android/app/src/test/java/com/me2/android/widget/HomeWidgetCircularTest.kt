@@ -82,39 +82,28 @@ class HomeWidgetCircularTest {
         assertTrue(info.exported)
     }
 
-    @Test fun treintaYSeisClipsHdDeTreintaCuadrosTresMinutos() {
-        assertEquals(36, WidgetHdClips.CLIP_COUNT)
-        assertEquals(30, WidgetHdClips.FRAMES_PER_CLIP)
-        assertEquals(36, WidgetHdClips.CLIPS.size)
-        assertEquals(30, Me2HomeWidgetProvider.FRAME_IDS.size)
-        val allIds = mutableSetOf<Int>()
-        for (c in 1..36) {
-            val arr = WidgetHdClips.CLIPS[c - 1]
-            assertEquals("clip $c", 30, arr.size)
-            for (f in 0..29) {
-                assertTrue("id valido c$c f$f", arr[f] != 0)
-                allIds += arr[f]
-                val fname = "res/drawable-nodpi/widget_c%02d_f%02d.webp".format(c, f)
-                assertTrue("existe $fname", file(fname).length() > 1000)
-            }
+    @Test fun cuadrosDeMusicaExistenYSinClipsDePrueba() {
+        val dir = file("res/drawable-nodpi")
+        assertEquals(0, dir.listFiles()!!.count { it.name.matches(Regex("widget_c[0-9][0-9]_f[0-9][0-9].*webp")) })
+        assertFalse(java.io.File(dir, "widget_avatar_default.png").exists())
+        val musica = WidgetActionRegistry.ACTIONS.single { it.id == "musica" }
+        for (clip in musica.clips) for (i in clip.frames.indices) {
+            val f = java.io.File(dir, "widget_musica_" + clip.name + "_f%02d.webp".format(i))
+            assertTrue("existe " + f.name, f.length() > 1000)
         }
-        assertEquals("1080 cuadros unicos (180 s a 6 fps)", 1080, allIds.size)
+        assertEquals(30, Me2HomeWidgetProvider.FRAME_IDS.size)
+        assertFalse(file("res/layout/widget_me2_home.xml").readText().contains("widget_c0"))
     }
 
-    @Test fun rotaSecuencialmentePorLos36Clips() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val first = WidgetHdClips.currentIndex(ctx)
-        val seen = mutableListOf(first)
-        repeat(36) { seen += WidgetHdClips.advanceIndex(ctx) }
-        assertEquals(first, seen.last())
-        assertEquals(36, seen.take(36).toSet().size)
-        val keep = WidgetHdClips.currentIndex(ctx)
-        WidgetHdClips.framesForWidget(ctx, advance = false)
-        assertEquals(keep, WidgetHdClips.currentIndex(ctx))
+    @Test fun reproduccionPorPaginasSinRotacionDePrueba() {
         val provider = file("java/com/me2/android/widget/Me2HomeWidgetProvider.kt").readText()
+        val playback = file("java/com/me2/android/widget/WidgetPlayback.kt").readText()
         assertTrue(provider.contains("views.setImageViewResource("))
-        assertTrue(provider.contains("setInexactRepeating"))
+        assertTrue(provider.contains("WidgetPlayback.ACTION_STEP"))
+        assertFalse(provider.contains("setInexactRepeating"))
         assertTrue(provider.contains("override fun onDisabled"))
+        assertTrue("alarma que no despierta el telefono", playback.contains("AlarmManager.ELAPSED_REALTIME,"))
+        assertTrue(playback.contains("Intent.ACTION_SCREEN_ON"))
         assertTrue(file("AndroidManifest.xml").readText().contains("android.intent.action.BOOT_COMPLETED"))
     }
 

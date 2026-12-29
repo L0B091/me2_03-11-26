@@ -22,6 +22,8 @@ class Me2App : Application() {
         val underTest = Build.FINGERPRINT == "robolectric"
         if (BuildConfig.DEBUG && !underTest) enableStrictMode()
         if (!underTest) prewarm()
+        // Widget: SCREEN_ON / SCREEN_OFF solo pueden escucharse con un receiver registrado en tiempo de ejecucion.
+        com.me2.android.widget.WidgetPlayback.registerScreenReceiver(this)
         // Ante un 401 la sesión se recupera en silencio (nunca se vuelve a pedir login salvo cierre explícito).
         com.me2.android.net.DeviceIdentity.init(this)
         com.me2.android.net.Me2SessionRecovery.renewer = com.me2.android.auth.GoogleSilentRenewer(this)
