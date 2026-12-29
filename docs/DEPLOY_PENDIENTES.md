@@ -10,17 +10,22 @@ Estado de la rama `me2_dlp`. Todo se configura por entorno/build: no hay URLs de
   3. `ME2_BACKEND_BASE_URL` (alias legacy, Gradle)
   4. `ME2_BACKEND_URL` / `ME2_BACKEND_BASE_URL` en `android/local.properties` (gitignored)
   5. env `ME2_ANDROID_BACKEND_BASE_URL` (alias legacy)
-- **Release**: no tiene default. `assembleRelease` / `bundleRelease` / `assemble` / `build` ejecutan primero
-  `:app:verificarBackendUrlRelease`, que **corta el build** si la URL falta, no es `https`, apunta a
-  `10.0.2.2`/`localhost`/`127.0.0.1` o es un túnel `*.trycloudflare.com`. Se puede probar sola:
+- **Default actual (debug y release)**: si no hay URL explícita, ambos usan `https://me2-backend.onrender.com`
+  (`defaultBackendUrl` en `android/app/build.gradle.kts`).
+- **Release**: `assembleRelease` / `bundleRelease` / `assemble` / `build` ejecutan primero
+  `:app:verificarBackendUrlRelease`, que **corta el build** si la URL efectiva no es `https`, apunta a
+  `10.0.2.2`/`localhost`/`127.0.0.1` o es un túnel `*.trycloudflare.com`. Si no se define `ME2_BACKEND_URL`
+  valida el default de Render. Se puede probar sola:
   `ME2_BACKEND_URL=https://api.tu-dominio.com ./gradlew :app:verificarBackendUrlRelease`.
-- **Debug**: si no hay URL usa `http://10.0.2.2:3000` (loopback del emulador al host; comportamiento previo).
-  El cleartext solo se permite en debug (`src/debug/res/xml/network_security_config.xml`).
+- **Debug**: usa `ME2_BACKEND_URL` si está definida; si no, el default de Render. Para apuntar al backend local
+  (emulador/celular en la LAN) definí la URL y además `ME2_ALLOW_LOCAL_BACKEND=true` (habilita `10.0.2.2`,
+  `localhost`/`127.0.0.1` y `http` solo en debug). El cleartext solo se permite en debug
+  (`src/debug/res/xml/network_security_config.xml`).
 - Los tests unitarios (`:app:testDebugUnitTest`) no necesitan URL.
 
 Checklist:
-- [ ] Servidor propio con dominio y TLS (p. ej. `https://api.tu-dominio.com`) corriendo `backend/` (`npm ci && npm start`).
-- [ ] `ME2_BACKEND_URL=https://api.tu-dominio.com` al compilar el release.
+- [ ] (Opcional) Servidor propio con dominio y TLS (p. ej. `https://api.tu-dominio.com`) corriendo `backend/` (`npm ci && npm start`); si no, se usa el default `https://me2-backend.onrender.com`.
+- [ ] Para usar el servidor propio: `ME2_BACKEND_URL=https://api.tu-dominio.com` al compilar el release.
 - [ ] En el backend: `BACKEND_PUBLIC_URL` = la misma URL, `NODE_ENV=production`, `TRUST_PROXY=1` si hay proxy delante.
 
 ## 1. Mercado Pago (Checkout Pro)

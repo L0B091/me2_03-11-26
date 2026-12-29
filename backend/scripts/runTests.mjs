@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 const backendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "me2-test-data-"));
 // Los tests verifican el gating Premium real: se corre con las funciones gratis apagadas.
-const env = { ...process.env, ME2_DATA_DIR: dataDir, ME2_ALL_FEATURES_FREE: "false" };
+// ME2_SKIP_DOTENV: server.js no carga backend/.env durante los tests (si no, NODE_ENV=development y
+// ME2_ALLOW_ANONYMOUS=true del .env local filtrarían la suite y la harían fallar según la máquina).
+const env = { ...process.env, ME2_DATA_DIR: dataDir, ME2_ALL_FEATURES_FREE: "false", ME2_SKIP_DOTENV: "1" };
 const SENSIBLES = /^(MERCADO_PAGO_|GROQ_|DOLPHIN_|OLLAMA_|GOOGLE_CLIENT_SECRET$|BACKEND_PUBLIC_URL$|NODE_ENV$)/;
 for (const k of Object.keys(env)) if (SENSIBLES.test(k)) delete env[k];
 

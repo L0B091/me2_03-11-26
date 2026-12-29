@@ -46,7 +46,8 @@ import { headersSeguridad, corsEstricto, authPorDefecto, validarCuerpoChat, inst
 import { horaServidor } from "./utils/horaServidor.js";
 import estadoTurno from "./orquestador/estadoTurno.js";
 
-dotenv.config();
+// La suite de tests corre hermética (scripts/runTests.mjs): no debe leer backend/.env.
+if (process.env.ME2_SKIP_DOTENV !== "1") dotenv.config();
 instalarRedaccionLogs();
 
 const app = express();
